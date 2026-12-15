@@ -48,7 +48,7 @@ impl Pages {
             .map_err(|e| e.to_string())?
         };
         let mut path = PathBuf::from(path);
-        let mut format = format;
+        let mut format = comic::effective_format(&path, &format)?;
         let names = if format == "cb7" {
             // 7z is usually solid: extract once to disk so random access is cheap.
             let dest = self.extract_dir.join(file_id.to_string());

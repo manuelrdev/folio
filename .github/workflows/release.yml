@@ -71,3 +71,20 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
           args: ${{ matrix.args }}
+
+      # Also attach installers under fixed names so the README's
+      # ".../releases/latest/download/<name>" links never change between versions.
+      - name: Upload stable-named installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p stable
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp src-tauri/target/release/bundle/nsis/*-setup.exe stable/Folio-Windows-x64-Setup.exe
+            cp src-tauri/target/release/bundle/msi/*.msi stable/Folio-Windows-x64.msi
+          else
+            cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg stable/Folio-macOS-Universal.dmg
+          fi
+          gh release upload "${{ github.ref_name }}" stable/* --clobber --repo "${{ github.repository }}"

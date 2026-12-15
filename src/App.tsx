@@ -59,6 +59,7 @@ export default function App() {
     useSettings.getState().load();
     useLibrary.getState().load();
     useUpdater.getState().init();
+    if (!isTauri) import("./lib/previewRoute").then((m) => setTimeout(m.applyPreviewRoute, 300));
   }, []);
 
   // optional automatic update check on startup

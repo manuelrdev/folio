@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Procedurally renders the app icon and the bundled atmospheric backdrops.
+// Procedurally renders the bundled atmospheric backdrops (original artwork, CC0).
 // Backdrops are written as PNG and converted to WebP with `cwebp` (libwebp).
 //   node scripts/generate-assets.mjs
 import { deflateSync } from "node:zlib";
@@ -312,7 +312,7 @@ function icon() {
 }
 
 const which = process.argv[2];
-if (!which || which === "icon") {
+if (which === "icon") {
   const buf = icon();
   mkdirSync(join(root, "src-tauri/icons"), { recursive: true });
   writeFileSync(join(root, "src-tauri/icons/app-icon.png"), encodePNG(1024, 1024, buf));

@@ -157,7 +157,7 @@ export function SettingsPage() {
 
       <Section title="About & Updates" id="updates">
         <div className="flex items-center gap-5 px-5 py-5">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--theme-accent)_18%,transparent)] font-serif text-2xl text-accent">F</div>
+          <img src="/logo.png" alt="Folio" className="h-14 w-14 rounded-2xl" />
           <div className="flex-1">
             <div className="text-base font-semibold">Folio</div>
             <div className="text-sm text-ink-soft">Version {updater.current}</div>

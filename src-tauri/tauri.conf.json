@@ -43,7 +43,6 @@
       "app"
     ],
     "createUpdaterArtifacts": true,
-    "category": "Book",
     "shortDescription": "Read eBooks, comics and listen to audiobooks",
     "longDescription": "Folio is a fast, local-first library for EPUB, PDF, MOBI, comics/manga and audiobooks.",
     "icon": [

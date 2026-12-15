@@ -1,5 +1,5 @@
 import {
-  Award, BarChart3, BookMarked, BookOpen, ChevronsLeft, ChevronsRight, Clock, Globe, Headphones,
+  Award, BarChart3, BookMarked, ChevronsLeft, ChevronsRight, Clock, Globe, Headphones,
   Image as ImageIcon, LayoutDashboard, Layers, Library, Plus, Search, Settings, Tags, Users, Library as SeriesIcon,
   RefreshCw, FolderHeart,
 } from "lucide-react";
@@ -112,9 +112,7 @@ export function Sidebar() {
       <div className="drag-region flex h-14 shrink-0 items-center gap-2 pl-[78px] pr-3 data-[win=true]:pl-4" data-win={!navigator.userAgent.includes("Mac")}>
         {!collapsed && (
           <div className="flex flex-1 items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--theme-accent)_20%,transparent)] text-accent">
-              <BookOpen size={16} />
-            </div>
+            <img src="/logo.png" alt="" className="h-7 w-7 rounded-lg shadow-[0_0_12px_-2px_var(--theme-glow-1)]" draggable={false} />
             <span className="text-[15px] font-semibold tracking-tight">Folio</span>
           </div>
         )}

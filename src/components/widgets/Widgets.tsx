@@ -197,7 +197,7 @@ export function HighlightWidget() {
         </button>
       ) : (
         <div className="flex h-full flex-col">
-          <p className="font-serif text-[15px] italic leading-snug text-ink-soft">“A reader lives a thousand lives before he dies.”</p>
+          <p className="font-serif text-[15px] italic leading-snug text-ink-soft">“Every book is a door left slightly open.”</p>
           <span className="mt-auto text-xs text-ink-faint">Highlight passages while reading to see them here.</span>
         </div>
       )}

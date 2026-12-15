@@ -1,183 +1,169 @@
+<div align="center">
+
+<img src="docs/logo.png" width="128" height="128" alt="Folio logo" />
+
 # Folio
 
-A fast, local-first desktop library for **eBooks, PDFs, comics/manga and audiobooks** — for **Windows 11** and **macOS** (Apple Silicon & Intel). No server, no Docker, no account: point it at your folders and read.
+**Your whole library — eBooks, comics & manga, and audiobooks — in one beautiful, fast, local-first desktop app.**
 
-Built with **Tauri v2** (Rust + the OS WebView), **React 19**, TypeScript, Vite, Tailwind CSS v4, Zustand and SQLite.
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%2011-0078D4?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/manuelrdev/folio/releases/latest/download/Folio-Windows-x64-Setup.exe)
+[![Download for macOS](https://img.shields.io/badge/Download-macOS-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/manuelrdev/folio/releases/latest/download/Folio-macOS-Universal.dmg)
+
+[![Latest release](https://img.shields.io/github/v/release/manuelrdev/folio?label=latest&color=10d9a8)](https://github.com/manuelrdev/folio/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Build](https://github.com/manuelrdev/folio/actions/workflows/build.yml/badge.svg)](https://github.com/manuelrdev/folio/actions/workflows/build.yml)
+
+<img src="docs/screenshots/dashboard.jpg" alt="Folio dashboard" width="100%" />
+
+</div>
+
+---
+
+## Introduction
+
+Folio turns the folders of books already on your computer into a library that's a pleasure to browse. Point it at a folder and it finds your EPUBs, PDFs, comics and audiobooks, pulls out covers and metadata, and keeps everything in sync as files come and go.
+
+There's **no server, no account and no cloud**: everything runs on your machine and your files are never modified. Folio is **free and open source** under the MIT license.
+
+**Highlights**
+
+- 📚 **Every format in one place.** EPUB, PDF, MOBI/AZW3, FB2, CBZ/CB7 comics and image folders, plus M4B/MP3/M4A/OPUS/OGG/FLAC audiobooks. Editions of the same title are grouped together.
+- 🎨 **A library that matches your books.** Each cover's colours are extracted automatically. Open a book and the whole app (accents, glow, the animated background) shifts to match it.
+- 🌌 **Ambient backdrops.** Galaxy, starfield, aurora, or a picture of your own. They pause when you're reading or the window is in the background, so your battery doesn't pay for it.
+- 📖 **Readers that get out of the way.** Two-page book spreads, manga right-to-left, webtoon scrolling, PDF dark mode, and an audiobook player with chapters, speed control, sleep timer and your keyboard's media keys.
+- 📈 **Your reading life at a glance.** Streaks, yearly goals, a "Reading DNA" profile, highlights, history and achievements.
+- 🔄 **Updates itself.** Use *Check for Updates* in the app; no reinstalling needed.
+
+---
+
+## Download
+
+| Platform | Installer | Notes |
+| --- | --- | --- |
+| **Windows 10 / 11** (64-bit) | [**Folio-Windows-x64-Setup.exe**](https://github.com/manuelrdev/folio/releases/latest/download/Folio-Windows-x64-Setup.exe) · [.msi](https://github.com/manuelrdev/folio/releases/latest/download/Folio-Windows-x64.msi) | Installs per-user with Start-menu & desktop shortcuts |
+| **macOS 11+** (Apple Silicon & Intel) | [**Folio-macOS-Universal.dmg**](https://github.com/manuelrdev/folio/releases/latest/download/Folio-macOS-Universal.dmg) | Open the DMG and drag Folio to Applications |
+
+All versions and release notes: **[Releases](https://github.com/manuelrdev/folio/releases)**.
+
+> **First launch:** the installers aren't code-signed yet, so the operating system will be cautious.
+> - **Windows:** if SmartScreen appears, click **More info → Run anyway**.
+> - **macOS:** right-click Folio in Applications → **Open** → **Open**. If macOS says the app "is damaged", run `xattr -cr /Applications/Folio.app` in Terminal, then open it again.
+
+**Getting started:** open **Settings → Library Folders → Add folder**, choose where your books live, and Folio does the rest.
+
+---
+
+## Screenshots
+
+| | |
+| --- | --- |
+| <img src="docs/screenshots/book-detail.jpg" alt="Book detail page with colours matched to the cover" /> **Book details** — the page takes on the cover's colours, with your reading analytics, review and metadata. | <img src="docs/screenshots/player.jpg" alt="Full-screen audiobook player" /> **Audiobook player** — chapters, 0.5×–4× speed, sleep timer, bookmarks and OS media controls. |
+| <img src="docs/screenshots/library.jpg" alt="Library grid" /> **Library** — fast, virtualised cover grid with filters and sorting. | <img src="docs/screenshots/stats.jpg" alt="Statistics" /> **Statistics** — activity heat-map, time of day, genres and your Reading DNA. |
+| <img src="docs/screenshots/explore.jpg" alt="Explore authors" /> **Explore** — browse by author, genre or series. | <img src="docs/screenshots/dashboard.jpg" alt="Dashboard" /> **Dashboard** — streaks, goals, highlights and what to read next. |
+
+<sub>Screenshots use made-up sample books.</sub>
 
 ---
 
 ## Features
 
-| Area | What you get |
+| Area | Details |
 | --- | --- |
-| **Formats** | EPUB 2/3, PDF, MOBI, AZW3, FB2 · CBZ, CBR, CB7, image folders · M4B (with embedded chapters), MP3, M4A, OPUS, OGG, FLAC, and folders of tracks |
-| **Library engine** | Multi-folder Rust scanner, incremental re-indexing, live file watching, automatic grouping of multiple formats of the same work, embedded metadata + cover extraction |
-| **Covers & colour** | Covers decoded on background threads into a WebP cache (320px / 640px). A median-cut extractor stores a 5-colour palette per book, with a WCAG-AA-safe accent |
-| **Adaptive theming** | Opening a book, its player, or hovering a cover smoothly re-tints the app (600ms CSS-variable morph) |
-| **Backdrops** | Galaxy / Event Horizon, Starfield & Constellations, Aurora Mesh, and atmospheric pictures (5 bundled + your own). One 30fps-capped canvas; everything pauses when the window is unfocused, minimised, a reader is open, or Eco Mode is on |
-| **Dashboard** | Reading streak, currently reading, yearly goal ring, Reading DNA, monthly challenge, daily highlight, forgotten gems, reading rhythm — reorderable/hideable |
-| **Organisation** | Libraries (Audiobooks / Books / Comics & Manga / Multi-Format), Authors, Genres, Series, Collections, rule-based Smart Scopes, `Ctrl/⌘ + K` command palette |
-| **Book detail** | Cover glow, rating, status, review, reading analytics (sessions, time, sparkline), editable metadata with Open Library / Google Books lookup, formats, similar books |
-| **EPUB reader** | Two-page spread / single page / continuous scroll, typography controls, 4 themes (Paper, Sepia, Slate, OLED), TOC, search, highlights & notes, footnote pop-ups, bookmarks |
-| **Comic reader** | Manga (RTL), Comic (LTR), Webtoon, Double-page with cover offset; fit width/height/original, zoom & pan; next 3 pages pre-fetched in Rust |
-| **PDF reader** | pdf.js canvas rendering with text selection, zoom, outline, dark-mode smart inversion |
-| **Audiobooks** | Persistent mini player + full-screen player, chapters, 0.5×–4× with pitch preservation, ±15/30s, sleep timer, bookmarks, OS media controls (Windows SMTC / macOS Now Playing via the Media Session API) |
-| **Stats** | Heat-map, time-of-day, monthly finishes, genres, history, achievements |
-| **Updates** | Built-in **Check for Updates** (Settings → About & Updates, and the version badge in the sidebar), optional check on startup, signed in-place updates |
-
-All data lives in a SQLite database (WAL mode) in the OS app-data folder; your book files are never modified.
+| **Formats** | EPUB 2/3, PDF, MOBI, AZW3, FB2 · CBZ, CB7, image folders (and `.cbr` files that are ZIP/7z inside) · M4B with embedded chapters, MP3, M4A, OPUS, OGG, FLAC, folders of tracks |
+| **Library** | Multi-folder scanning, live file watching, incremental re-indexing, automatic multi-format grouping, embedded metadata & covers, optional lookup from Open Library / Google Books |
+| **Organisation** | Audiobooks / Books / Comics & Manga / Multi-Format libraries, Authors, Genres, Series, Collections, rule-based **Smart Scopes**, `Ctrl/⌘ + K` command palette |
+| **EPUB reader** | Two-page spread, single page or continuous scroll · font, size, spacing, margins, alignment · Paper, Sepia, Slate and OLED themes · contents, search, highlights & notes, footnote pop-ups, bookmarks |
+| **Comic & manga reader** | Manga (right-to-left), Comic (left-to-right), Webtoon, Double-page with cover offset · fit width/height/original, zoom & pan · next pages pre-loaded |
+| **PDF reader** | Smooth rendering with text selection, zoom, outline and dark-mode inversion |
+| **Audiobooks** | Mini player while browsing + full-screen player · chapters, ±15/30 s, 0.5×–4× with pitch preservation, sleep timer, bookmarks, Windows/macOS media controls |
+| **Insights** | Reading streak, yearly goal, monthly challenge, Reading DNA, daily highlight, forgotten gems, reading rhythm, history and achievements |
+| **Personalisation** | Galaxy / Starfield / Aurora / picture backdrops (or your own image), accent colour, Eco Mode, 5 interface languages |
+| **Privacy** | Fully offline. Your library database lives in your OS app-data folder; online metadata lookup happens only when you press *Fetch online* |
 
 ---
 
-## Development
+## Building from source
 
-### Prerequisites
+Folio is built with **[Tauri v2](https://v2.tauri.app)** (Rust + the system WebView), **React 19**, TypeScript, Vite, Tailwind CSS v4, Zustand and SQLite.
 
-- **Node.js 20+** and npm
-- **Rust** (stable) — <https://rustup.rs>
-- Platform tooling for Tauri: <https://v2.tauri.app/start/prerequisites/>
-  - **Windows 11:** Microsoft C++ Build Tools ("Desktop development with C++") — WebView2 is already part of Windows 11
-  - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
-
-### Run
+**Prerequisites:** Node.js 20+, Rust (stable, via <https://rustup.rs>) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS (Windows: *Microsoft C++ Build Tools*; macOS: `xcode-select --install`).
 
 ```bash
+git clone https://github.com/manuelrdev/folio.git
+cd folio
 npm install
-npm run tauri dev
+npm run tauri dev          # run the app
 ```
 
-`npm run dev` alone serves the UI in a browser with mock data — handy for styling work.
-
-### Test
-
 ```bash
-cd src-tauri && cargo test
+cd src-tauri && cargo test # Rust unit tests
 ```
 
-### Regenerate artwork
+`npm run dev` on its own serves the UI in a browser with sample data, which is handy for design work.
 
-The app icon and bundled backdrops are rendered procedurally (no third-party images). Requires `cwebp` (libwebp):
-
-```bash
-npm run assets
-npx tauri icon src-tauri/icons/app-icon.png
-```
-
----
-
-## Building installers locally
+### Installers
 
 ```bash
-# Windows → NSIS .exe + .msi   (run on Windows)
+# Windows (run on Windows): NSIS .exe + .msi
 npm run tauri build -- --bundles nsis,msi
 
-# macOS → universal .dmg + .app (run on a Mac)
+# macOS (run on a Mac): universal .dmg
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 npm run tauri build -- --target universal-apple-darwin
 ```
 
-Output lands in `src-tauri/target/**/release/bundle/`.
+Local builds also try to sign updater bundles. Without the private key, add `--config '{"bundle":{"createUpdaterArtifacts":false}}'`.
 
-- The Windows installer embeds the WebView2 bootstrapper, creates Start-menu/Desktop shortcuts and a clean uninstaller.
-- The DMG uses the drag-to-Applications layout.
+### Releasing (maintainers)
 
-> Local builds also try to sign the updater bundles. Without the private key set you'll see a signing error at the very end — either export the key (below) or pass `--config '{"bundle":{"createUpdaterArtifacts":false}}'`.
+1. `node scripts/bump-version.mjs 0.2.0` updates the version in all three manifests.
+2. `git commit -am "Release v0.2.0" && git tag v0.2.0 && git push && git push --tags`
+3. [`release.yml`](.github/workflows/release.yml) builds Windows and macOS installers, signs the update bundles, publishes the GitHub Release with `latest.json`, and attaches the fixed-name installers linked above.
 
----
+**Update signing:** updates are verified with a minisign key. The public key is in `src-tauri/tauri.conf.json`. The private key is stored only as the `TAURI_SIGNING_PRIVATE_KEY` repository secret (plus `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if it has one) and must never be committed. To make your own: `npx tauri signer generate -w ~/.tauri/folio.key`.
 
-## Auto-updates
+Every push to `main` also runs [`build.yml`](.github/workflows/build.yml), which runs the tests and uploads an unsigned Windows installer as a workflow artifact.
 
-Folio uses `tauri-plugin-updater`. Each release publishes a `latest.json` plus signed bundles to GitHub Releases; the app reads
+### Project layout
 
 ```
-https://github.com/manuelrdev/folio/releases/latest/download/latest.json
-```
-
-> **The repository must be public** (or the endpoint pointed at a public host) for installed apps to reach `latest.json` — GitHub doesn't serve release assets of private repos anonymously.
-
-### Signing keys
-
-Update bundles are signed with a minisign keypair. The **public** key is in `src-tauri/tauri.conf.json → plugins.updater.pubkey`. The **private** key must never be committed.
-
-To create a new pair (e.g. if you fork):
-
-```bash
-npx tauri signer generate -w ~/.tauri/folio.key
-```
-
-1. Put the contents of `~/.tauri/folio.key.pub` into `plugins.updater.pubkey`.
-2. Add repository secrets (GitHub → Settings → Secrets and variables → Actions):
-   - `TAURI_SIGNING_PRIVATE_KEY` — contents of `~/.tauri/folio.key`
-   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — the password you chose (empty if none)
-3. Back up the private key. If it's lost, existing installs can't verify future updates.
-
-For a local signed build:
-
-```bash
-export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/folio.key)"
-export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
-npm run tauri build
+src/                     React app (pages, readers, components, Zustand stores)
+src-tauri/src/           Rust: SQLite schema, scanner & watcher, metadata, covers & palettes, comic page server
+scripts/                 Backdrop generator, version bump
+docs/                    Logo and screenshots for this README
 ```
 
 ---
 
-## Releasing
+## Contributing
 
-1. Bump the version everywhere:
-   ```bash
-   node scripts/bump-version.mjs 0.2.0
-   ```
-2. Commit and tag:
-   ```bash
-   git commit -am "Release v0.2.0"
-   git tag v0.2.0
-   git push && git push --tags
-   ```
-3. `.github/workflows/release.yml` builds Windows (NSIS + MSI) and macOS (universal DMG) with `tauri-apps/tauri-action`, signs the update bundles and publishes the release with `latest.json`. Installed copies will offer the update via **Check for Updates**.
+Bug reports and pull requests are welcome. Please open an [issue](https://github.com/manuelrdev/folio/issues) describing what happened, your OS, and the file format involved.
 
-`.github/workflows/build.yml` runs on every push to `main`: it compiles, runs the Rust tests, and uploads an unsigned Windows installer as a workflow artifact (Actions → Build → *folio-windows-installers*) for quick testing.
+## License
 
-### Code signing (optional)
+Folio is released under the **[MIT License](LICENSE)**. You're free to use, modify and redistribute it.
 
-Builds are unsigned by default:
+### Third-party software & assets
 
-- **Windows:** SmartScreen may warn on first run → *More info → Run anyway*.
-- **macOS:** Gatekeeper will block an unsigned, un-notarised app downloaded from the internet. Right-click → **Open**, or run `xattr -cr /Applications/Folio.app`.
+Folio is built on open-source components, each under its own permissive license (MIT, Apache-2.0, BSD, ISC, Zlib or similar). Notable ones:
 
-To sign/notarise macOS builds, add the `APPLE_*` secrets referenced in `release.yml` (see the [Tauri macOS signing guide](https://v2.tauri.app/distribute/sign/macos/)). For Windows signing see the [Tauri Windows signing guide](https://v2.tauri.app/distribute/sign/windows/).
+- [Tauri](https://tauri.app) (MIT/Apache-2.0)
+- [React](https://react.dev) (MIT)
+- [epub.js](https://github.com/futurepress/epub.js) (BSD-2-Clause)
+- [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0)
+- [Lucide icons](https://lucide.dev) (ISC)
+- [Motion](https://motion.dev) (MIT)
+- [SQLite](https://sqlite.org) (public domain) via rusqlite (MIT)
+- [image-rs](https://github.com/image-rs/image) (MIT/Apache-2.0)
+- [libwebp](https://chromium.googlesource.com/webm/libwebp) (BSD)
+- [lofty](https://github.com/Serial-ATA/lofty-rs) and [mp4ameta](https://github.com/Saecki/mp4ameta) (MIT/Apache-2.0)
+- [mobi-rs](https://github.com/vv9k/mobi-rs) (MIT)
+- [sevenz-rust](https://github.com/dyz1990/sevenz-rust) (Apache-2.0)
 
----
+Full license texts ship with each package (`node_modules/*/LICENSE`, `cargo metadata`).
 
-## Project layout
+RAR-compressed comics aren't supported because no open-source RAR decoder exists. Convert them to CBZ with any archive tool.
 
-```
-src/                      React app
-  components/backdrop/    AmbientBackdrop + capped-FPS star canvas
-  components/shell/       Sidebar, command palette, audio player, update modal, editors
-  components/widgets/     Dashboard widgets
-  pages/                  Dashboard, library views, book detail, stats, settings…
-  readers/                EPUB, PDF, comic, MOBI/FB2 readers
-  store/                  Zustand stores (library, settings, theme, player, updater…)
-  lib/                    API bindings, mock backend, stats, scopes, colour utils
-src-tauri/src/
-  db.rs                   SQLite schema & migrations (WAL)
-  scanner.rs              Folder discovery, incremental indexing, grouping, watcher
-  meta/                   EPUB, MOBI/AZW3, FB2, comic and audio metadata
-  covers.rs, palette.rs   WebP thumbnail cache, median-cut palette + WCAG accent
-  pages.rs                folio:// comic page server with LRU + prefetch
-  commands.rs             Tauri commands
-scripts/                  Asset generator, version bump
-```
+The bundled background images are original, procedurally generated artwork ([`scripts/generate-assets.mjs`](scripts/generate-assets.mjs)) released with the project under MIT. No fonts are bundled; Folio uses your system's fonts.
 
-## Keyboard shortcuts
-
-| Where | Keys |
-| --- | --- |
-| Anywhere | `Ctrl/⌘ + K` command palette · `Ctrl/⌘ + Space` play/pause audiobook |
-| EPUB / MOBI / FB2 | `←/→`, `Space`, `PageUp/PageDown` · `Esc` close |
-| Comics | `←/→` (direction-aware), `Space`, `Home/End`, `+/-/0` zoom, `f` fit, `m` mode |
-| PDF | `←/→`, `Ctrl/⌘ + =/-/0` zoom |
-
-## Credits
-
-UI/UX and feature set inspired by [BookOrbit](https://github.com/bookorbit/bookorbit). Folio is an independent project.
+UI ideas were inspired by [BookOrbit](https://github.com/bookorbit/bookorbit). Folio is an independent project and contains no BookOrbit code or assets.

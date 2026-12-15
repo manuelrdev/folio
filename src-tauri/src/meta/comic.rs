@@ -4,8 +4,31 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
+/// The real container type of a comic file. `.cbr` files are frequently ZIP or 7z
+/// archives with a different extension; genuine RAR archives are not supported
+/// because no open-source RAR decoder is available.
+pub fn effective_format(path: &Path, format: &str) -> Result<String, String> {
+    if format != "cbr" && format != "cbz" && format != "cb7" {
+        return Ok(format.to_string());
+    }
+    let mut head = [0u8; 8];
+    let n = File::open(path).and_then(|mut f| f.read(&mut head)).map_err(|e| e.to_string())?;
+    let head = &head[..n];
+    if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
+        Ok("cbz".into())
+    } else if head.starts_with(&[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C]) {
+        Ok("cb7".into())
+    } else if head.starts_with(b"Rar!") {
+        Err("This CBR is RAR-compressed. RAR is a proprietary format, so Folio can't open it — convert it to CBZ (e.g. with 7-Zip) and it will appear automatically.".into())
+    } else {
+        Ok(format.to_string())
+    }
+}
+
 /// Sorted list of image entry names inside a comic container.
 pub fn list_pages(path: &Path, format: &str) -> Result<Vec<String>, String> {
+    let format = effective_format(path, format)?;
+    let format = format.as_str();
     let mut names: Vec<String> = match format {
         "cbz" => {
             let f = File::open(path).map_err(|e| e.to_string())?;
@@ -14,20 +37,6 @@ pub fn list_pages(path: &Path, format: &str) -> Result<Vec<String>, String> {
                 .filter(|n| is_image_name(n) && !n.starts_with("__MACOSX"))
                 .map(|s| s.to_string())
                 .collect()
-        }
-        "cbr" => {
-            let archive = unrar::Archive::new(path)
-                .open_for_listing()
-                .map_err(|e| e.to_string())?;
-            let mut v = vec![];
-            for entry in archive {
-                let entry = entry.map_err(|e| e.to_string())?;
-                let name = entry.filename.to_string_lossy().to_string();
-                if entry.is_file() && is_image_name(&name) {
-                    v.push(name);
-                }
-            }
-            v
         }
         "cb7" => {
             let mut v = vec![];
@@ -59,7 +68,8 @@ pub fn list_pages(path: &Path, format: &str) -> Result<Vec<String>, String> {
 
 /// Read a single page's bytes.
 pub fn read_page(path: &Path, format: &str, name: &str) -> Result<Vec<u8>, String> {
-    match format {
+    let format = effective_format(path, format)?;
+    match format.as_str() {
         "cbz" => {
             let f = File::open(path).map_err(|e| e.to_string())?;
             let mut zip = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
@@ -67,20 +77,6 @@ pub fn read_page(path: &Path, format: &str, name: &str) -> Result<Vec<u8>, Strin
             let mut buf = Vec::with_capacity(entry.size() as usize);
             entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
             Ok(buf)
-        }
-        "cbr" => {
-            let mut archive = unrar::Archive::new(path)
-                .open_for_processing()
-                .map_err(|e| e.to_string())?;
-            while let Some(header) = archive.read_header().map_err(|e| e.to_string())? {
-                let entry_name = header.entry().filename.to_string_lossy().to_string();
-                if entry_name == name {
-                    let (data, _) = header.read().map_err(|e| e.to_string())?;
-                    return Ok(data);
-                }
-                archive = header.skip().map_err(|e| e.to_string())?;
-            }
-            Err("page not found".into())
         }
         "cb7" => {
             let mut out: Option<Vec<u8>> = None;
@@ -107,7 +103,8 @@ pub fn read_page(path: &Path, format: &str, name: &str) -> Result<Vec<u8>, Strin
 }
 
 fn read_comicinfo(path: &Path, format: &str) -> Option<String> {
-    match format {
+    let format = effective_format(path, format).ok()?;
+    match format.as_str() {
         "cbz" => {
             let f = File::open(path).ok()?;
             let mut zip = zip::ZipArchive::new(f).ok()?;
@@ -121,18 +118,6 @@ fn read_comicinfo(path: &Path, format: &str) -> Option<String> {
             Some(s)
         }
         "imgdir" => std::fs::read_to_string(path.join("ComicInfo.xml")).ok(),
-        "cbr" => {
-            let mut archive = unrar::Archive::new(path).open_for_processing().ok()?;
-            while let Some(header) = archive.read_header().ok()? {
-                let n = header.entry().filename.to_string_lossy().to_lowercase();
-                if n.ends_with("comicinfo.xml") {
-                    let (data, _) = header.read().ok()?;
-                    return String::from_utf8(data).ok();
-                }
-                archive = header.skip().ok()?;
-            }
-            None
-        }
         _ => None,
     }
 }

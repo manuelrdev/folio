@@ -2,30 +2,30 @@
 import type { Book, BookDetail, Collection, Highlight, Scope, Session, Stats } from "./types";
 
 const titles: [string, string, string, string[], string][] = [
-  ["Dune", "Frank Herbert", "epub", ["Science Fiction"], "#d98c3b"],
-  ["Foundation", "Isaac Asimov", "epub", ["Science Fiction"], "#3b82f6"],
-  ["The Left Hand of Darkness", "Ursula K. Le Guin", "epub", ["Science Fiction"], "#94a3b8"],
-  ["Project Hail Mary", "Andy Weir", "m4b", ["Science Fiction"], "#f59e0b"],
-  ["Berserk Vol. 1", "Kentaro Miura", "cbz", ["Manga", "Dark Fantasy"], "#ef4444"],
-  ["Saga #1", "Brian K. Vaughan", "cbr", ["Comics", "Space Opera"], "#ec4899"],
-  ["The Name of the Wind", "Patrick Rothfuss", "epub", ["Fantasy"], "#b45309"],
-  ["Thinking, Fast and Slow", "Daniel Kahneman", "pdf", ["Psychology"], "#22d3ee"],
-  ["Neuromancer", "William Gibson", "mobi", ["Cyberpunk", "Science Fiction"], "#10b981"],
-  ["Sapiens", "Yuval Noah Harari", "m4b", ["History"], "#e11d48"],
-  ["One Piece Vol. 1", "Eiichiro Oda", "cbz", ["Manga", "Adventure"], "#f97316"],
-  ["The Hobbit", "J. R. R. Tolkien", "epub", ["Fantasy"], "#65a30d"],
-  ["Hyperion", "Dan Simmons", "epub", ["Science Fiction"], "#7c3aed"],
-  ["Atomic Habits", "James Clear", "m4b", ["Self-Help"], "#eab308"],
-  ["Watchmen", "Alan Moore", "cbz", ["Comics"], "#facc15"],
-  ["The Three-Body Problem", "Liu Cixin", "epub", ["Science Fiction"], "#0ea5e9"],
-  ["Piranesi", "Susanna Clarke", "epub", ["Fantasy"], "#2dd4bf"],
-  ["Educated", "Tara Westover", "fb2", ["Memoir"], "#a3a3a3"],
-  ["Akira Vol. 1", "Katsuhiro Otomo", "cbz", ["Manga", "Cyberpunk"], "#dc2626"],
-  ["The Martian", "Andy Weir", "epub", ["Science Fiction"], "#ea580c"],
-  ["Klara and the Sun", "Kazuo Ishiguro", "epub", ["Literary Fiction"], "#fcd34d"],
-  ["Mistborn", "Brandon Sanderson", "m4b", ["Fantasy"], "#6366f1"],
-  ["Gideon the Ninth", "Tamsyn Muir", "epub", ["Fantasy", "Science Fiction"], "#a1a1aa"],
-  ["Spirited Away Artbook", "Studio Ghibli", "pdf", ["Art"], "#14b8a6"],
+  ["The Lantern Cartographer", "Imara Vell", "epub", ["Fantasy"], "#d98c3b"],
+  ["Orbit of Quiet Stars", "Tobias Renn", "epub", ["Science Fiction"], "#3b82f6"],
+  ["A Winter Without Maps", "Sela Okafor", "epub", ["Literary Fiction"], "#94a3b8"],
+  ["Signal From Ceres", "Dario Lune", "m4b", ["Science Fiction"], "#f59e0b"],
+  ["Ironleaf Vol. 1", "Kaito Mirasu", "cbz", ["Manga", "Dark Fantasy"], "#ef4444"],
+  ["Nebula Couriers #1", "Rhea Castell", "cbz", ["Comics", "Space Opera"], "#ec4899"],
+  ["The Clockmaker's Daughter of Vey", "Anwen Hale", "epub", ["Fantasy"], "#b45309"],
+  ["How Minds Decide", "Dr. Lena Ortiz", "pdf", ["Psychology"], "#22d3ee"],
+  ["Neon Tidewater", "Jax Moreau", "mobi", ["Cyberpunk", "Science Fiction"], "#10b981"],
+  ["Ten Thousand Harvests", "Priya Nandakumar", "m4b", ["History"], "#e11d48"],
+  ["Sky Pirates of Aero Vol. 1", "Haru Tenzo", "cbz", ["Manga", "Adventure"], "#f97316"],
+  ["The Burrow Beneath the Hill", "Edwin Marsh", "epub", ["Fantasy"], "#65a30d"],
+  ["Pilgrims of the Shrike Gate", "Corin Vasque", "epub", ["Science Fiction"], "#7c3aed"],
+  ["Small Habits, Big Tides", "Mara Quill", "m4b", ["Self-Help"], "#eab308"],
+  ["The Night Watchers", "Owen Graves", "cbz", ["Comics"], "#facc15"],
+  ["Three Suns Rising", "Lin Haowen", "epub", ["Science Fiction"], "#0ea5e9"],
+  ["The House of Tides", "Cassia Fenwick", "epub", ["Fantasy"], "#2dd4bf"],
+  ["Letters From the Ridge", "Ruth Calder", "fb2", ["Memoir"], "#a3a3a3"],
+  ["Shatter City Vol. 1", "Ren Okabe", "cbz", ["Manga", "Cyberpunk"], "#dc2626"],
+  ["Alone on Red Dust", "Felix Ambrose", "epub", ["Science Fiction"], "#ea580c"],
+  ["The Sunlit Companion", "Noor Haddad", "epub", ["Literary Fiction"], "#fcd34d"],
+  ["Ashborn", "Vera Stroud", "m4b", ["Fantasy"], "#6366f1"],
+  ["Bone Queen of the Ninth Moon", "Tamsin Rook", "epub", ["Fantasy", "Science Fiction"], "#a1a1aa"],
+  ["Spirits of the Valley: Art Book", "Studio Lumen", "pdf", ["Art"], "#14b8a6"],
 ];
 
 const day = 86400000;
@@ -54,7 +54,7 @@ const books: Book[] = titles.map(([title, author, fmt, genres, color], i) => {
     palette: { dominant: color, vibrant: color, lightVibrant: color, darkMuted: "#111827", accentSafe: color },
     pageCount: cat === "audio" ? null : 120 + i * 37,
     duration: cat === "audio" ? 36000 + i * 900 : null,
-    publisher: "Mock House",
+    publisher: "Lumen House",
     published: `${1960 + i * 2}-01-01`,
     language: "en",
     mangaRtl: cat === "comic" && genres.includes("Manga"),
@@ -86,8 +86,8 @@ const sessions: Session[] = Array.from({ length: 12 }, (_, i) => ({
 }));
 
 const highlights: Highlight[] = [
-  { id: 1, bookId: 1, fileId: 1, location: "", text: "I must not fear. Fear is the mind-killer.", note: null, color: "yellow", created: now - day, bookTitle: "Dune" },
-  { id: 2, bookId: 17, fileId: 17, location: "", text: "The Beauty of the House is immeasurable; its Kindness infinite.", note: null, color: "teal", created: now - day * 2, bookTitle: "Piranesi" },
+  { id: 1, bookId: 1, fileId: 1, location: "", text: "Every map is a promise that someone, once, came back.", note: null, color: "yellow", created: now - day, bookTitle: "The Lantern Cartographer" },
+  { id: 2, bookId: 17, fileId: 17, location: "", text: "The tide keeps every secret it is given, and returns them only to the patient.", note: null, color: "teal", created: now - day * 2, bookTitle: "The House of Tides" },
 ];
 
 let collections: Collection[] = [{ id: 1, name: "Favourites", bookIds: [1, 7, 17] }];
@@ -106,9 +106,9 @@ export async function mockInvoke(cmd: string, args: any = {}): Promise<unknown> 
       const b = books.find((x) => x.id === args.id)!;
       const detail: BookDetail = {
         ...b,
-        description: "A sweeping story told across worlds. This is mock data shown when the UI runs outside of the desktop shell.",
+        description: "When a faint, repeating signal reaches a mining outpost on Ceres, a lone engineer must decide whether to answer — and what it will cost the people she left behind. (Sample data for the browser preview.)",
         review: null,
-        isbn: "9780441013593",
+        isbn: "9780000000002",
         files: b.formats.map((f, i) => ({
           id: b.id * 10 + i, path: `/Books/${b.title}.${f}`, format: f, size: 2_400_000 + i * 90_000_000,
           fileCount: 1, progress: b.progress, location: null,
