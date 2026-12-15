@@ -151,9 +151,13 @@ pub fn get_library(state: State<AppState>) -> CmdResult<Vec<BookSummary>> {
 
 #[tauri::command]
 pub fn get_book(state: State<AppState>, id: i64) -> CmdResult<BookDetail> {
+    book_detail(&state, id)
+}
+
+pub fn book_detail(state: &AppState, id: i64) -> CmdResult<BookDetail> {
     let conn = state.db.conn.lock();
     let summary = conn
-        .query_row(&format!("{SUMMARY_SQL} WHERE b.id=?1"), [id], |r| summary_from_row(&state, r))
+        .query_row(&format!("{SUMMARY_SQL} WHERE b.id=?1"), [id], |r| summary_from_row(state, r))
         .map_err(err)?;
     #[allow(clippy::type_complexity)]
     let (description, review, isbn, sync_id, meta_fetched, cover_source, meta_locked): (
@@ -951,22 +955,52 @@ pub fn set_page_count(state: State<AppState>, book_id: i64, pages: i64) -> CmdRe
 
 /// "Fetch Book Info": query Open Library / Google Books now and overwrite with the result.
 #[tauri::command]
-pub async fn fetch_book_info(state: State<'_, AppState>, id: i64) -> CmdResult<Option<crate::meta::online::OnlineMeta>> {
+pub async fn fetch_book_info(state: State<'_, AppState>, id: i64) -> CmdResult<FetchResult> {
     let en = state.enricher.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        // user-triggered fetch overrides the manual-edit lock for fields the APIs return
-        en.enrich(id, true)
-    })
-    .await
-    .map_err(err)?
+    // re-parse the file, then the online waterfall; fills empty fields, never blanks one
+    let report = tauri::async_runtime::spawn_blocking(move || en.enrich(id, crate::enrich::Mode::User, true))
+        .await
+        .map_err(err)??;
+    let book = book_detail(&state, id)?;
+    Ok(FetchResult { book, report })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchResult {
+    pub book: BookDetail,
+    pub report: crate::enrich::EnrichReport,
+}
+
+/// Edit Metadata → Search Online: top candidates for a custom title/author or ISBN.
+#[tauri::command]
+pub async fn search_online(state: State<'_, AppState>, title: String, author: Option<String>, isbn: Option<String>) -> CmdResult<Vec<crate::meta::online::OnlineMeta>> {
+    let client = state.enricher.client();
+    let q = crate::meta::online::Query {
+        isbn: isbn.as_deref().and_then(crate::meta::filename::find_isbn).or(isbn.filter(|i| i.chars().filter(|c| c.is_ascii_digit()).count() >= 10)),
+        title,
+        author,
+    };
+    let (results, lk) = tauri::async_runtime::spawn_blocking(move || client.search(&q, 5)).await.map_err(err)?;
+    if results.is_empty() && lk.requests > 0 && lk.failures == lk.requests {
+        return Err(format!("Couldn’t reach the book catalogues: {}", lk.log.join(" · ")));
+    }
+    Ok(results)
+}
+
+/// Apply a result the user picked in Search Online (replaces fields, locks them).
+#[tauri::command]
+pub async fn apply_online(state: State<'_, AppState>, id: i64, meta: crate::meta::online::OnlineMeta) -> CmdResult<BookDetail> {
+    let en = state.enricher.clone();
+    tauri::async_runtime::spawn_blocking(move || en.apply(id, &meta, true)).await.map_err(err)??;
+    book_detail(&state, id)
 }
 
 /// "Enrich Missing Metadata": queue every book that still lacks good metadata.
 #[tauri::command]
 pub fn enrich_missing(state: State<AppState>) -> usize {
-    // allow books that previously had no match to be retried
-    let _ = state.db.conn.lock().execute("UPDATE books SET meta_fetched=NULL WHERE meta_fetched=-1", []);
-    state.enricher.enqueue_missing()
+    // "Re-parse & Fetch Metadata for All Books": re-reads every file with missing details
+    state.enricher.enqueue_all()
 }
 
 #[tauri::command]

@@ -1,9 +1,9 @@
-import { Download, Globe, ImagePlus, Loader2, RotateCcw } from "lucide-react";
+import { Download, ImagePlus, Loader2, RotateCcw, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Drawer } from "../components/common/ui";
 import { api } from "../lib/api";
 import { isTauri } from "../lib/platform";
-import type { BookDetail } from "../lib/types";
+import type { BookDetail, OnlineMeta } from "../lib/types";
 
 interface Fields {
   title: string;
@@ -19,89 +19,56 @@ interface Fields {
   pageCount: string;
 }
 
-interface OnlineResult {
-  source: string;
-  title: string;
-  authors: string[];
-  publisher?: string;
-  published?: string;
-  description?: string;
-  isbn?: string;
-  pageCount?: number;
-  genres?: string[];
-  language?: string;
-  coverUrl?: string;
-}
-
 const input = "w-full rounded-lg border border-line bg-black/25 px-3 py-2 text-sm outline-none focus:border-[color-mix(in_srgb,var(--theme-accent)_60%,transparent)]";
 
-async function searchGoogle(q: string): Promise<OnlineResult[]> {
-  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?maxResults=6&q=${encodeURIComponent(q)}`);
-  const j = await r.json();
-  return (j.items ?? []).map((it: any) => {
-    const v = it.volumeInfo ?? {};
-    const isbn = (v.industryIdentifiers ?? []).find((x: any) => x.type === "ISBN_13")?.identifier;
-    return {
-      source: "Google Books",
-      title: v.title + (v.subtitle ? `: ${v.subtitle}` : ""),
-      authors: v.authors ?? [],
-      publisher: v.publisher,
-      published: v.publishedDate,
-      description: v.description,
-      isbn,
-      pageCount: v.pageCount,
-      genres: v.categories,
-      language: v.language,
-      coverUrl: isbn ? `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false` : undefined,
-    } as OnlineResult;
-  });
+/** Shorter title for catalogue searches (no edition / parentheses), mirrors the Rust helper. */
+function searchTitle(t: string): string {
+  return t
+    .replace(/[’‘]/g, "'")
+    .replace(/\s*[([][^)\]]*[)\]]/g, "")
+    .replace(/[,:;\-–]?\s*\b(\d+(st|nd|rd|th)|first|second|third|revised|international|global|updated)\s+(edition|ed\.?)\b.*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-async function searchOpenLibrary(q: string): Promise<OnlineResult[]> {
-  const r = await fetch(`https://openlibrary.org/search.json?limit=6&q=${encodeURIComponent(q)}`);
-  const j = await r.json();
-  return (j.docs ?? []).map((d: any) => ({
-    source: "Open Library",
-    title: d.title,
-    authors: d.author_name ?? [],
-    publisher: d.publisher?.[0],
-    published: d.first_publish_year ? String(d.first_publish_year) : undefined,
-    isbn: d.isbn?.find((x: string) => x.length === 13),
-    pageCount: d.number_of_pages_median,
-    genres: d.subject?.slice(0, 4),
-    language: d.language?.[0],
-    coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : undefined,
-  }));
-}
+type Tab = "edit" | "search";
 
-export function MetadataDrawer({ open, book, onClose, onSaved }: { open: boolean; book: BookDetail; onClose: () => void; onSaved: () => void }) {
+export function MetadataDrawer({ open, book, onClose, onSaved, initialTab }: {
+  open: boolean; book: BookDetail; onClose: () => void; onSaved: () => void; initialTab?: Tab;
+}) {
   const [f, setF] = useState<Fields>(() => toFields(book));
-  const [results, setResults] = useState<OnlineResult[] | null>(null);
+  const [tab, setTab] = useState<Tab>("edit");
+  const [q, setQ] = useState({ title: "", author: "", isbn: "" });
+  const [results, setResults] = useState<OnlineMeta[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [applying, setApplying] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [coverFrom, setCoverFrom] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setF(toFields(book));
       setResults(null);
       setError(null);
-      setCoverFrom(null);
+      setQ({ title: searchTitle(book.title), author: book.authors[0] ?? "", isbn: book.isbn ?? "" });
     }
   }, [open, book]);
 
+  useEffect(() => {
+    if (open) setTab(initialTab ?? "edit");
+  }, [open, initialTab]);
+
   const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
+  // all catalogue requests run in Rust (no browser CORS/CSP), see meta/online.rs
   const search = async () => {
     setSearching(true);
     setError(null);
+    setResults(null);
     try {
-      const q = f.isbn ? `isbn:${f.isbn}` : `${f.title} ${f.authors.split(";")[0] ?? ""}`;
-      const [g, o] = await Promise.allSettled([searchGoogle(q), searchOpenLibrary(f.isbn || `${f.title} ${f.authors.split(";")[0] ?? ""}`)]);
-      const all = [...(g.status === "fulfilled" ? g.value : []), ...(o.status === "fulfilled" ? o.value : [])];
-      setResults(all);
-      if (!all.length) setError("No matches found online.");
+      const r = await api.searchOnline(q.title.trim(), q.author.trim() || null, q.isbn.trim() || null);
+      setResults(r);
+      if (!r.length) setError("No matches. Try a shorter title, only the author's surname, or the ISBN.");
     } catch (e) {
       setError(String(e));
     } finally {
@@ -109,20 +76,19 @@ export function MetadataDrawer({ open, book, onClose, onSaved }: { open: boolean
     }
   };
 
-  const apply = (r: OnlineResult) => {
-    setF({
-      ...f,
-      title: r.title || f.title,
-      authors: r.authors.length ? r.authors.join("; ") : f.authors,
-      publisher: r.publisher ?? f.publisher,
-      published: r.published ?? f.published,
-      description: r.description ?? f.description,
-      isbn: r.isbn ?? f.isbn,
-      pageCount: r.pageCount ? String(r.pageCount) : f.pageCount,
-      genres: r.genres?.length ? r.genres.join("; ") : f.genres,
-      language: r.language ?? f.language,
-    });
-    if (r.coverUrl) setCoverFrom(r.coverUrl);
+  const apply = async (r: OnlineMeta, i: number) => {
+    setApplying(i);
+    setError(null);
+    try {
+      const updated = await api.applyOnline(book.id, r);
+      setF(toFields(updated));
+      onSaved();
+      setTab("edit");
+    } catch (e) {
+      setError(`Couldn’t apply: ${String(e)}`);
+    } finally {
+      setApplying(null);
+    }
   };
 
   const pickCover = async () => {
@@ -151,19 +117,6 @@ export function MetadataDrawer({ open, book, onClose, onSaved }: { open: boolean
         description: f.description.trim() || null,
         pageCount: f.pageCount ? parseInt(f.pageCount) : null,
       });
-      if (coverFrom) {
-        try {
-          const blob = await (await fetch(coverFrom)).blob();
-          const b64 = await new Promise<string>((res) => {
-            const fr = new FileReader();
-            fr.onload = () => res(String(fr.result));
-            fr.readAsDataURL(blob);
-          });
-          await api.setCover(book.id, { dataBase64: b64 });
-        } catch {
-          /* cover download is best-effort */
-        }
-      }
       onSaved();
       onClose();
     } finally {
@@ -173,31 +126,58 @@ export function MetadataDrawer({ open, book, onClose, onSaved }: { open: boolean
 
   return (
     <Drawer open={open} onClose={onClose} title="Edit Metadata">
+      <div className="mb-4 flex gap-1 rounded-xl bg-white/[0.04] p-1">
+        {([["edit", "Edit"], ["search", "Search Online Manually"]] as [Tab, string][]).map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={`flex-1 rounded-lg py-1.5 text-[13px] ${tab === k ? "bg-white/10 text-ink" : "text-ink-soft hover:text-ink"}`}>{label}</button>
+        ))}
+      </div>
+
+      {tab === "search" && (
+        <div className="space-y-3">
+          <Field label="Title"><input className={input} value={q.title} onChange={(e) => setQ({ ...q, title: e.target.value })} onKeyDown={(e) => e.key === "Enter" && search()} /></Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Author"><input className={input} value={q.author} onChange={(e) => setQ({ ...q, author: e.target.value })} onKeyDown={(e) => e.key === "Enter" && search()} /></Field>
+            <Field label="ISBN (searches by ISBN only)"><input className={input} value={q.isbn} onChange={(e) => setQ({ ...q, isbn: e.target.value })} onKeyDown={(e) => e.key === "Enter" && search()} /></Field>
+          </div>
+          <button onClick={search} disabled={searching || (!q.title.trim() && !q.isbn.trim())}
+            className="btn-accent flex w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold disabled:opacity-50">
+            {searching ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />} Search Open Library &amp; Google Books
+          </button>
+          {error && <div className="whitespace-pre-wrap text-xs text-rose-300">{error}</div>}
+          {results && results.length > 0 && (
+            <div className="space-y-2">
+              {results.map((r, i) => (
+                <div key={i} className="flex gap-3 rounded-xl border border-line bg-white/[0.02] p-2.5">
+                  {r.coverUrl
+                    ? <img src={r.coverUrl} alt="" referrerPolicy="no-referrer" className="h-[78px] w-[52px] shrink-0 rounded object-cover" onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")} />
+                    : <div className="h-[78px] w-[52px] shrink-0 rounded bg-white/5" />}
+                  <div className="min-w-0 flex-1 text-[12px]">
+                    <div className="line-clamp-2 text-[13px] font-medium leading-snug text-ink">{r.title ?? "Untitled"}</div>
+                    <div className="truncate text-ink-soft">{r.authors.join(", ") || "Unknown author"}</div>
+                    <div className="mt-0.5 truncate text-ink-faint">
+                      {[r.publisher, r.published, r.language, r.pageCount ? `${r.pageCount} pages` : null, r.isbn].filter(Boolean).join(" · ") || "—"}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between">
+                      <span className="text-[10.5px] text-ink-faint">{r.sources.join(", ")}</span>
+                      <button onClick={() => apply(r, i)} disabled={applying != null}
+                        className="btn-accent flex items-center gap-1 rounded-md px-2.5 py-1 text-[11.5px] font-semibold disabled:opacity-50">
+                        {applying === i ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />} Apply
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "edit" && (
       <div className="space-y-3">
         <div className="flex gap-2">
-          <button onClick={search} disabled={searching} className="btn-ghost flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm">
-            {searching ? <Loader2 size={15} className="animate-spin" /> : <Globe size={15} />} Fetch online
-          </button>
           <button onClick={pickCover} className="btn-ghost flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm"><ImagePlus size={15} /> Custom cover</button>
         </div>
-        {error && <div className="text-xs text-rose-300">{error}</div>}
-        {results && results.length > 0 && (
-          <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-line p-1.5">
-            {results.map((r, i) => (
-              <button key={i} onClick={() => apply(r)} className="flex w-full items-start gap-3 rounded-lg p-2 text-left hover:bg-white/5">
-                {r.coverUrl ? <img src={r.coverUrl} alt="" className="h-14 w-10 rounded object-cover" /> : <div className="h-14 w-10 rounded bg-white/5" />}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm">{r.title}</div>
-                  <div className="truncate text-xs text-ink-faint">{r.authors.join(", ")} · {r.published ?? "—"}</div>
-                  <div className="text-[10px] text-ink-faint">{r.source}</div>
-                </div>
-                <Download size={14} className="mt-1 text-ink-faint" />
-              </button>
-            ))}
-          </div>
-        )}
-        {coverFrom && <div className="text-xs text-accent">Cover will be downloaded when you save.</div>}
-
         <Field label="Title"><input className={input} value={f.title} onChange={set("title")} /></Field>
         <Field label="Authors (separate with ;)"><input className={input} value={f.authors} onChange={set("authors")} /></Field>
         <div className="grid grid-cols-[1fr_90px] gap-2">
@@ -226,6 +206,7 @@ export function MetadataDrawer({ open, book, onClose, onSaved }: { open: boolean
           <button onClick={save} disabled={saving} className="btn-accent rounded-lg px-4 py-2 text-sm font-semibold">{saving ? "Saving…" : "Save"}</button>
         </div>
       </div>
+      )}
     </Drawer>
   );
 }

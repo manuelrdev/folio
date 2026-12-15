@@ -79,9 +79,8 @@ pub fn run() {
 
             scanner.watch();
             scanner.scan_async();
-            if enricher.auto_enabled() {
-                enricher.enqueue_missing();
-            }
+            // backfill books indexed by older versions (raw file-name titles, empty details)
+            enricher.enqueue_missing();
             app.manage(AppState { db, covers, scanner, pages, enricher, sync });
             Ok(())
         })
@@ -133,6 +132,8 @@ pub fn run() {
             commands::set_page_count,
             commands::fetch_book_info,
             commands::enrich_missing,
+            commands::search_online,
+            commands::apply_online,
             commands::get_watch_status,
             commands::sync_status,
             commands::sync_now,

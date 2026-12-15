@@ -163,17 +163,6 @@ fn palette_extracts_from_cover() {
 }
 
 #[test]
-fn parses_annas_archive_style_names() {
-    use crate::meta::filename::parse;
-    let p = parse("Parametric Modeling with SOLIDWORKS 2025 -- Paul J Schilling, Randy H Shih -- 2025 -- SDC Publications -- isbn13 9781630576998").unwrap();
-    assert_eq!(p.title, "Parametric Modeling with SOLIDWORKS 2025");
-    assert_eq!(p.authors, vec!["Paul J Schilling", "Randy H Shih"]);
-    assert_eq!(p.year.as_deref(), Some("2025"));
-    assert_eq!(p.publisher.as_deref(), Some("SDC Publications"));
-    assert_eq!(p.isbn.as_deref(), Some("9781630576998"));
-}
-
-#[test]
 fn parses_author_title_names() {
     use crate::meta::filename::parse;
     let p = parse("Ursula K. Le Guin - The Dispossessed (1974)").unwrap();
@@ -220,10 +209,191 @@ fn refuses_to_watch_profile_and_documents() {
     assert!(crate::scanner::watch_refusal(std::path::Path::new("/")).is_some());
 }
 
+const SOLIDWORKS: &str = "Parametric Modeling with SOLIDWORKS 2025 -- Paul J Schilling, Randy H Shih -- 2025 -- SDC Publications -- isbn13 9781630576998.pdf";
+const THOMAS: &str = "Thomas’ Calculus: Early Transcendentals, 15th Edition (2022) -- Joel R Hass, Christopher E Heil, Maurice D Weir, -- 15, 2022 -- Pearson; Pearson -- isbn13 9780137559893 -- ca33a08bbe2ed2ef4769d8ff9fbdde41 -- Anna's Archive.pdf";
+
+fn stem(name: &str) -> String {
+    std::path::Path::new(name).file_stem().unwrap().to_str().unwrap().to_string()
+}
+
+#[test]
+fn parses_solidworks_filename() {
+    let p = crate::meta::filename::parse(&stem(SOLIDWORKS)).unwrap();
+    assert_eq!(p.title, "Parametric Modeling with SOLIDWORKS 2025");
+    assert_eq!(p.authors, vec!["Paul J Schilling", "Randy H Shih"]);
+    assert_eq!(p.year.as_deref(), Some("2025"));
+    assert_eq!(p.publisher.as_deref(), Some("SDC Publications"));
+    assert_eq!(p.isbn.as_deref(), Some("9781630576998"));
+}
+
+#[test]
+fn parses_thomas_calculus_filename() {
+    let p = crate::meta::filename::parse(&stem(THOMAS)).unwrap();
+    assert_eq!(p.title, "Thomas’ Calculus: Early Transcendentals, 15th Edition");
+    assert_eq!(p.authors, vec!["Joel R Hass", "Christopher E Heil", "Maurice D Weir"]);
+    assert_eq!(p.year.as_deref(), Some("2022"));
+    assert_eq!(p.publisher.as_deref(), Some("Pearson"));
+    assert_eq!(p.isbn.as_deref(), Some("9780137559893"));
+    assert_eq!(crate::meta::filename::search_title(&p.title), "Thomas' Calculus: Early Transcendentals");
+}
+
+#[test]
+fn finds_isbns_in_free_text() {
+    use crate::meta::filename::find_isbn;
+    assert_eq!(find_isbn("ISBN-13: 978-0-13-755989-3 (hardcover)").as_deref(), Some("9780137559893"));
+    assert_eq!(find_isbn("ISBN 10: 0-13-755989-5").as_deref(), Some("0137559895"));
+    assert_eq!(find_isbn("Printed in USA 9781630576998").as_deref(), Some("9781630576998"));
+    assert_eq!(find_isbn("isbn 9781630576999"), None, "bad checksum must be rejected");
+    assert_eq!(find_isbn("Copyright 2022 by Pearson Education, Inc."), None);
+}
+
+#[test]
+fn metadata_merge_never_blanks_a_field() {
+    use crate::meta::online::{merge, OnlineMeta};
+    let google = OnlineMeta {
+        title: Some("Thomas' Calculus".into()),
+        authors: vec!["Joel Hass".into()],
+        publisher: None,
+        language: Some("English".into()),
+        description: Some("short".into()),
+        sources: vec!["Google Books".into()],
+        ..Default::default()
+    };
+    let ol = OnlineMeta {
+        title: Some("".into()),
+        publisher: Some("Pearson".into()),
+        published: Some("Feb 08, 2022".into()),
+        page_count: Some(1200),
+        genres: vec!["Calculus".into()],
+        description: Some("A much longer synopsis of the book.".into()),
+        sources: vec!["Open Library".into()],
+        ..Default::default()
+    };
+    let m = merge(google, ol);
+    assert_eq!(m.title.as_deref(), Some("Thomas' Calculus"));
+    assert_eq!(m.publisher.as_deref(), Some("Pearson"));
+    assert_eq!(m.language.as_deref(), Some("English"));
+    assert_eq!(m.page_count, Some(1200));
+    assert_eq!(m.description.as_deref(), Some("A much longer synopsis of the book."));
+    assert_eq!(m.sources, vec!["Google Books", "Open Library"]);
+    assert_eq!(crate::meta::filename::language_name("eng"), "English");
+    assert_eq!(crate::meta::filename::language_name("/languages/spa"), "Spanish");
+}
+
+/// A book indexed by 0.1/0.2 (raw file-name title, every detail empty) is fixed by
+/// the local re-parse that "Fetch Book Info" and the startup backfill now run first.
+#[test]
+fn backfills_existing_rows_from_file_names() {
+    let dir = tmpdir("backfill");
+    let db = crate::db::Db::open(&dir.join("t.sqlite3")).unwrap();
+    for (i, name) in [SOLIDWORKS, THOMAS].iter().enumerate() {
+        let file = dir.join(name);
+        std::fs::write(&file, b"%PDF-1.4 not a real pdf").unwrap();
+        let raw_title = stem(name);
+        let conn = db.conn.lock();
+        conn.execute(
+            "INSERT INTO books(id, work_key, title, authors, date_added) VALUES (?1, 'k', ?2, '', 0)",
+            rusqlite::params![i as i64 + 1, raw_title],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO files(book_id, path, format) VALUES (?1, ?2, 'pdf')",
+            rusqlite::params![i as i64 + 1, file.to_string_lossy()],
+        ).unwrap();
+    }
+    for id in [1, 2] {
+        let before = crate::enrich::load_row(&db, id).unwrap();
+        crate::enrich::reparse_local(&db, id, &before).unwrap();
+    }
+    let a = crate::enrich::load_row(&db, 1).unwrap();
+    assert_eq!(a.title, "Parametric Modeling with SOLIDWORKS 2025");
+    assert_eq!(a.authors, "Paul J Schilling; Randy H Shih");
+    assert_eq!(a.publisher.as_deref(), Some("SDC Publications"));
+    assert_eq!(a.published.as_deref(), Some("2025"));
+    assert_eq!(a.isbn.as_deref(), Some("9781630576998"));
+    let b = crate::enrich::load_row(&db, 2).unwrap();
+    assert_eq!(b.title, "Thomas’ Calculus: Early Transcendentals, 15th Edition");
+    assert_eq!(b.authors, "Joel R Hass; Christopher E Heil; Maurice D Weir");
+    assert_eq!(b.publisher.as_deref(), Some("Pearson"));
+    assert_eq!(b.published.as_deref(), Some("2022"));
+    assert_eq!(b.isbn.as_deref(), Some("9780137559893"));
+}
+
+/// The JSON keys the Book Detail page reads must be exactly what Rust sends.
+#[test]
+fn book_detail_json_keys_match_the_ui() {
+    use crate::commands::{BookDetail, BookSummary};
+    let summary = BookSummary {
+        id: 1, title: "T".into(), authors: vec!["A".into()], series: None, series_index: None,
+        genres: vec!["Calculus".into()], formats: vec!["pdf".into()], categories: vec!["book".into()],
+        progress: 0.0, status: "unread".into(), rating: 0, date_added: 0, last_opened: None,
+        finish_date: None, start_date: None, cover320: None, cover640: None, palette: None,
+        page_count: Some(1351), duration: None, publisher: Some("Pearson".into()), published: Some("2022".into()),
+        language: Some("English".into()), manga_rtl: false, primary_file_id: None,
+    };
+    let d = BookDetail {
+        summary, description: Some("Synopsis".into()), review: None, isbn: Some("9780137559893".into()),
+        files: vec![], collections: vec![], sync_id: None, meta_fetched: None, cover_source: None, meta_locked: false,
+    };
+    let v = serde_json::to_value(&d).unwrap();
+    println!("{}", serde_json::to_string_pretty(&v).unwrap());
+    for (k, want) in [
+        ("publisher", serde_json::json!("Pearson")),
+        ("published", serde_json::json!("2022")),
+        ("language", serde_json::json!("English")),
+        ("pageCount", serde_json::json!(1351)),
+        ("isbn", serde_json::json!("9780137559893")),
+        ("genres", serde_json::json!(["Calculus"])),
+        ("authors", serde_json::json!(["A"])),
+        ("description", serde_json::json!("Synopsis")),
+    ] {
+        assert_eq!(v[k], want, "key {k}");
+    }
+}
+
 #[test]
 #[ignore = "network"]
-fn online_lookup_by_isbn() {
-    let m = crate::meta::online::fetch(Some("9781630576998"), "Parametric Modeling with SOLIDWORKS 2025", Some("Paul J Schilling")).unwrap().unwrap();
-    println!("{m:#?}");
-    assert!(m.title.is_some());
+fn live_lookup_both_samples() {
+    let c = crate::meta::online::Client::new(None);
+    for name in [SOLIDWORKS, THOMAS] {
+        let p = crate::meta::filename::parse(&stem(name)).unwrap();
+        let q = crate::meta::online::Query { isbn: p.isbn.clone(), title: p.title.clone(), author: p.authors.first().cloned() };
+        let lk = c.fetch(&q);
+        println!("--- {}\n{}\n{:#?}", p.title, lk.log.join("\n"), lk.meta);
+        let m = lk.meta.expect("a catalogue match");
+        assert!(m.publisher.is_some(), "publisher");
+        assert!(m.published.is_some(), "published");
+    }
+}
+
+/// Full pipeline against a throw-away DB: raw 0.1-style rows → re-parse → live
+/// catalogue waterfall → saved columns (what Book Detail then shows).
+#[test]
+#[ignore = "network"]
+fn live_end_to_end_backfill_and_fetch() {
+    let dir = tmpdir("e2e");
+    let db = crate::db::Db::open(&dir.join("t.sqlite3")).unwrap();
+    let covers = crate::covers::CoverCache::new(dir.join("covers"));
+    let client = crate::meta::online::Client::new(None);
+    for (i, name) in [SOLIDWORKS, THOMAS].iter().enumerate() {
+        let file = dir.join(name);
+        std::fs::write(&file, b"%PDF-1.4 not a real pdf").unwrap();
+        let conn = db.conn.lock();
+        conn.execute("INSERT INTO books(id, work_key, title, authors, date_added) VALUES (?1, 'k', ?2, '', 0)",
+            rusqlite::params![i as i64 + 1, stem(name)]).unwrap();
+        conn.execute("INSERT INTO files(book_id, path, format) VALUES (?1, ?2, 'pdf')",
+            rusqlite::params![i as i64 + 1, file.to_string_lossy()]).unwrap();
+    }
+    for id in [1i64, 2] {
+        let before = crate::enrich::load_row(&db, id).unwrap();
+        crate::enrich::reparse_local(&db, id, &before).unwrap();
+        let r = crate::enrich::load_row(&db, id).unwrap();
+        let q = crate::meta::online::Query { isbn: r.isbn.clone(), title: r.title.clone(), author: r.authors.split(';').next().map(|s| s.trim().to_string()) };
+        let lk = client.fetch(&q);
+        crate::enrich::apply_meta(&db, &covers, &client, id, lk.meta.as_ref().expect("match"), false).unwrap();
+        let after = crate::enrich::load_row(&db, id).unwrap();
+        println!("{after:#?}");
+        assert!(after.publisher.is_some() && after.published.is_some() && after.language.is_some() && after.isbn.is_some());
+        assert!(after.page_count.is_some());
+        println!("cover downloaded: {}", after.has_cover);
+    }
 }

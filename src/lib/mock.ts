@@ -111,6 +111,7 @@ export async function mockInvoke(cmd: string, args: any = {}): Promise<unknown> 
     case "sync_status": return { backend: "folder", folder: "/Users/you/Library/Mobile Documents/com~apple~CloudDocs/Folio", gistConnected: false, gistId: null, lastSync: now - 120_000, lastError: null, running: false, device: "Mac-81bd03" };
     case "get_watch_status": return [];
     case "enrich_missing": return 0;
+    case "search_online": return [];
     case "add_highlight": {
       const h: Highlight = { id: Date.now(), uid: String(Date.now()), bookId: args.bookId, fileId: args.fileId, location: args.location, text: args.text,
         note: args.note, color: args.color ?? "yellow", position: args.position ?? 0, chapter: args.chapter, created: Date.now(), updated: Date.now(), bookTitle: "" };

@@ -142,6 +142,20 @@ const MIGRATIONS: &[&str] = &[
     UPDATE books SET start_date = NULL WHERE status = 'unread' AND progress = 0;
     UPDATE books SET finish_date = NULL WHERE status <> 'completed';
     "#,
+    // v3 — 0.2.x never re-parsed existing files; retry every "not found" book once
+    // with the new pipeline, and show language names instead of ISO codes
+    r#"
+    UPDATE books SET meta_fetched = NULL WHERE meta_fetched = -1;
+    UPDATE books SET language = CASE lower(language)
+        WHEN 'en' THEN 'English' WHEN 'eng' THEN 'English' WHEN 'en-us' THEN 'English' WHEN 'en-gb' THEN 'English'
+        WHEN 'es' THEN 'Spanish' WHEN 'spa' THEN 'Spanish' WHEN 'fr' THEN 'French' WHEN 'fre' THEN 'French'
+        WHEN 'de' THEN 'German' WHEN 'ger' THEN 'German' WHEN 'it' THEN 'Italian' WHEN 'ita' THEN 'Italian'
+        WHEN 'pt' THEN 'Portuguese' WHEN 'por' THEN 'Portuguese' WHEN 'pt-br' THEN 'Portuguese'
+        WHEN 'nl' THEN 'Dutch' WHEN 'ru' THEN 'Russian' WHEN 'ja' THEN 'Japanese' WHEN 'zh' THEN 'Chinese'
+        WHEN 'ko' THEN 'Korean' WHEN 'ar' THEN 'Arabic' WHEN 'pl' THEN 'Polish'
+        ELSE language END
+      WHERE language IS NOT NULL;
+    "#,
 ];
 
 impl Db {

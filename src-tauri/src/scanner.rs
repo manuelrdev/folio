@@ -456,8 +456,9 @@ impl Scanner {
             }
         }
         if let Some(en) = self.enricher.get() {
-            if en.auto_enabled() && !new_books.is_empty() {
-                en.enqueue(new_books);
+            // local re-parse always (incl. PDF copyright-page ISBN); online only if enabled
+            if !new_books.is_empty() {
+                en.enqueue(new_books, crate::enrich::Mode::Auto);
             }
         }
         Ok(())

@@ -1,62 +1,108 @@
-//! Online metadata enrichment worker + local JSON metadata cache.
+//! Metadata enrichment: local re-parse (file name, embedded data, PDF copyright
+//! page) followed by the online catalogue waterfall, with a local JSON cache.
 //!
 //! Every fetched payload is written to `app_data_dir()/metadata/{sync_id}.json`
-//! (and indexed via `books.meta_fetched`) so it survives DB migrations and can be
-//! inspected or synced. Requests are rate-limited and run on one background thread.
+//! and indexed via `books.meta_fetched`, so it survives DB migrations and can be
+//! inspected or synced. Work runs on one background thread (rate-limited) or,
+//! for the "Fetch Book Info" button, on a blocking task for that one book.
 use crate::covers::CoverCache;
 use crate::db::Db;
-use crate::meta::online::{self, OnlineMeta};
+use crate::meta::online::{self, OnlineMeta, Query};
+use crate::meta;
 use crate::util::{now_ms, work_key};
 use parking_lot::Mutex;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
+use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mode {
+    /// background pass: local re-parse, online lookup only if enabled, JSON cache allowed
+    Auto,
+    /// user pressed "Fetch Book Info" or "Re-parse & Fetch all": always go online, no cache
+    User,
+}
+
+/// What a fetch did, for the toast / settings log.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnrichReport {
+    /// an online catalogue returned a match
+    pub found: bool,
+    /// field labels that changed: "Title", "Publisher", …
+    pub updated: Vec<String>,
+    pub sources: Vec<String>,
+    /// request log ("200 https://…", "HTTP 429 …")
+    pub log: Vec<String>,
+    /// set when every online request failed (offline, blocked, quota)
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Progress {
+    done: usize,
+    total: usize,
+    current: Option<String>,
+}
+
 pub struct Enricher {
     app: AppHandle,
     db: Arc<Db>,
     covers: CoverCache,
     pub dir: PathBuf,
-    queue: Mutex<VecDeque<i64>>,
+    queue: Mutex<VecDeque<(i64, Mode)>>,
+    batch: Mutex<(usize, usize)>, // (done, total)
     signal: (std::sync::Mutex<bool>, Condvar),
 }
 
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Progress {
-    remaining: usize,
-    current: Option<String>,
+/// Snapshot of the columns enrichment reads and compares.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Row {
+    pub sync_id: Option<String>,
+    pub title: String,
+    pub authors: String,
+    pub publisher: Option<String>,
+    pub published: Option<String>,
+    pub language: Option<String>,
+    pub isbn: Option<String>,
+    pub description: Option<String>,
+    pub genres: String,
+    pub page_count: Option<i64>,
+    pub quality: i64,
+    pub locked: bool,
+    pub cover_source: Option<String>,
+    pub has_cover: bool,
+    pub cover_hash: Option<String>,
 }
 
-struct BookRow {
-    sync_id: Option<String>,
-    title: String,
-    authors: String,
-    isbn: Option<String>,
-    quality: i64,
-    cover_source: Option<String>,
-    has_cover: bool,
+/// Titles that are clearly a raw file name rather than a real title.
+fn looks_raw(title: &str, stem: &str) -> bool {
+    title == stem || title.contains(" -- ") || title.to_lowercase().contains("isbn") || title.contains("Anna's Archive")
 }
 
 impl Enricher {
     pub fn new(app: AppHandle, db: Arc<Db>, covers: CoverCache, dir: PathBuf) -> Arc<Self> {
-        let _ = std::fs::create_dir_all(&dir);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            log::error!("cannot create metadata cache {dir:?}: {e}");
+        }
         let me = Arc::new(Enricher {
             app,
             db,
             covers,
             dir,
             queue: Mutex::new(VecDeque::new()),
+            batch: Mutex::new((0, 0)),
             signal: (std::sync::Mutex::new(false), Condvar::new()),
         });
         let worker = me.clone();
-        std::thread::Builder::new()
-            .name("folio-enrich".into())
-            .spawn(move || worker.run())
-            .ok();
+        if let Err(e) = std::thread::Builder::new().name("folio-enrich".into()).spawn(move || worker.run()) {
+            log::error!("cannot start metadata worker: {e}");
+        }
         me
     }
 
@@ -64,61 +110,107 @@ impl Enricher {
         self.db.get_setting("autoFetchMetadata").map(|v| v.trim() != "false").unwrap_or(true)
     }
 
-    pub fn enqueue(&self, ids: impl IntoIterator<Item = i64>) {
+    fn google_key(&self) -> Option<String> {
+        self.db.get_str("googleBooksApiKey")
+    }
+
+    pub fn client(&self) -> online::Client {
+        online::Client::new(self.google_key())
+    }
+
+    pub fn enqueue(&self, ids: impl IntoIterator<Item = i64>, mode: Mode) -> usize {
         let mut q = self.queue.lock();
+        let mut added = 0;
         for id in ids {
-            if !q.contains(&id) {
-                q.push_back(id);
+            if !q.iter().any(|(x, _)| *x == id) {
+                q.push_back((id, mode));
+                added += 1;
             }
         }
         drop(q);
-        let (m, c) = &self.signal;
-        *m.lock().unwrap() = true;
-        c.notify_one();
+        if added > 0 {
+            self.batch.lock().1 += added;
+            let (m, c) = &self.signal;
+            *m.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            c.notify_one();
+        }
+        added
     }
 
-    /// Queue every book that still lacks good metadata. Returns how many were queued.
-    pub fn enqueue_missing(&self) -> usize {
-        let ids: Vec<i64> = {
-            let conn = self.db.conn.lock();
-            let mut stmt = match conn.prepare(
-                "SELECT id FROM books WHERE meta_locked = 0 AND (meta_fetched IS NULL OR meta_fetched < 0) AND
-                   (meta_quality = 0 OR authors = '' OR cover_hash IS NULL OR cover_source = 'pdfpage'
-                    OR description IS NULL OR page_count IS NULL)",
-            ) {
-                Ok(s) => s,
-                Err(_) => return 0,
-            };
-            let rows = stmt.query_map([], |r| r.get(0));
-            rows.map(|r| r.filter_map(|x| x.ok()).collect()).unwrap_or_default()
+    fn ids(&self, sql: &str) -> Vec<i64> {
+        let conn = self.db.conn.lock();
+        let mut stmt = match conn.prepare(sql) {
+            Ok(s) => s,
+            Err(e) => {
+                log::error!("enrich query failed: {e}");
+                return vec![];
+            }
         };
-        let n = ids.len();
-        self.enqueue(ids);
-        n
+        let rows = stmt.query_map([], |r| r.get(0));
+        rows.map(|r| r.filter_map(|x| x.ok()).collect()).unwrap_or_default()
+    }
+
+    /// Background pass over books that still lack details (skips ones already tried).
+    pub fn enqueue_missing(&self) -> usize {
+        let ids = self.ids(
+            "SELECT id FROM books WHERE (meta_fetched IS NULL) AND
+               (meta_quality = 0 OR authors = '' OR publisher IS NULL OR published IS NULL OR isbn IS NULL
+                OR language IS NULL OR genres = '' OR description IS NULL OR page_count IS NULL
+                OR cover_hash IS NULL OR cover_source = 'pdfpage')",
+        );
+        self.enqueue(ids, Mode::Auto)
+    }
+
+    /// "Re-parse & Fetch Metadata for All Books": every book with any missing field.
+    pub fn enqueue_all(&self) -> usize {
+        let ids = self.ids(
+            "SELECT id FROM books WHERE
+               meta_quality = 0 OR authors = '' OR publisher IS NULL OR published IS NULL OR isbn IS NULL
+               OR language IS NULL OR genres = '' OR description IS NULL OR page_count IS NULL
+               OR cover_hash IS NULL OR cover_source = 'pdfpage'
+             ORDER BY last_opened DESC NULLS LAST, date_added DESC",
+        );
+        self.enqueue(ids, Mode::User)
+    }
+
+    fn emit_progress(&self, current: Option<String>) {
+        let (done, total) = *self.batch.lock();
+        if let Err(e) = self.app.emit("enrich-progress", Progress { done, total, current }) {
+            log::warn!("emit enrich-progress: {e}");
+        }
     }
 
     fn run(self: Arc<Self>) {
         loop {
             let next = self.queue.lock().pop_front();
             match next {
-                Some(id) => {
-                    let remaining = self.queue.lock().len();
-                    let _ = self.app.emit("enrich-progress", Progress { remaining: remaining + 1, current: self.title_of(id) });
-                    if let Err(e) = self.enrich(id, false) {
-                        log::warn!("metadata fetch for {id} failed: {e}");
+                Some((id, mode)) => {
+                    self.emit_progress(self.title_of(id));
+                    let online = mode == Mode::User || self.auto_enabled();
+                    match self.enrich(id, mode, online) {
+                        Ok(r) => log::info!("book {id}: updated {:?} from {:?}", r.updated, r.sources),
+                        Err(e) => log::warn!("book {id}: metadata failed: {e}"),
                     }
                     let _ = self.app.emit("library-changed", ());
-                    if remaining == 0 {
-                        let _ = self.app.emit("enrich-progress", Progress { remaining: 0, current: None });
+                    {
+                        let mut b = self.batch.lock();
+                        b.0 += 1;
                     }
-                    // be polite to the free APIs
-                    std::thread::sleep(Duration::from_millis(1200));
+                    let empty = self.queue.lock().is_empty();
+                    if empty {
+                        self.emit_progress(None);
+                        *self.batch.lock() = (0, 0);
+                    }
+                    if online {
+                        // be polite to the free APIs
+                        std::thread::sleep(Duration::from_millis(1100));
+                    }
                 }
                 None => {
                     let (m, c) = &self.signal;
-                    let mut ready = m.lock().unwrap();
+                    let mut ready = m.lock().unwrap_or_else(|e| e.into_inner());
                     while !*ready {
-                        ready = c.wait(ready).unwrap();
+                        ready = c.wait(ready).unwrap_or_else(|e| e.into_inner());
                     }
                     *ready = false;
                 }
@@ -130,26 +222,8 @@ impl Enricher {
         self.db.conn.lock().query_row("SELECT title FROM books WHERE id=?1", [id], |r| r.get(0)).ok()
     }
 
-    fn row(&self, id: i64) -> Result<BookRow, String> {
-        self.db
-            .conn
-            .lock()
-            .query_row(
-                "SELECT sync_id, title, authors, isbn, meta_quality, cover_source, cover_hash IS NOT NULL FROM books WHERE id=?1",
-                [id],
-                |r| {
-                    Ok(BookRow {
-                        sync_id: r.get(0)?,
-                        title: r.get(1)?,
-                        authors: r.get(2)?,
-                        isbn: r.get(3)?,
-                        quality: r.get(4)?,
-                        cover_source: r.get(5)?,
-                        has_cover: r.get(6)?,
-                    })
-                },
-            )
-            .map_err(|e| e.to_string())
+    fn row(&self, id: i64) -> Result<Row, String> {
+        load_row(&self.db, id)
     }
 
     pub fn cache_path(&self, sync_id: &str) -> PathBuf {
@@ -164,73 +238,278 @@ impl Enricher {
         serde_json::from_value(v["data"].clone()).ok()
     }
 
-    /// Fetch (or reuse the JSON cache) and apply metadata. `force` = user clicked
-    /// "Fetch Book Info": refetch and overwrite every field the APIs returned.
-    pub fn enrich(&self, id: i64, force: bool) -> Result<Option<OnlineMeta>, String> {
+    fn write_cache(&self, sync_id: &str, q: &Query, m: &OnlineMeta, log: &[String]) {
+        let payload = serde_json::json!({
+            "syncId": sync_id,
+            "fetchedAt": now_ms(),
+            "query": { "isbn": q.isbn, "title": q.title, "author": q.author },
+            "data": m,
+            "requests": log,
+        });
+        let path = self.cache_path(sync_id);
+        let tmp = path.with_extension("json.tmp");
+        let res = serde_json::to_vec_pretty(&payload)
+            .map_err(|e| e.to_string())
+            .and_then(|b| std::fs::write(&tmp, b).map_err(|e| e.to_string()))
+            .and_then(|_| std::fs::rename(&tmp, &path).map_err(|e| e.to_string()));
+        if let Err(e) = res {
+            log::warn!("cannot write metadata cache {path:?}: {e}");
+        }
+    }
+
+    // ------------------------------------------------------------ local re-parse
+
+    /// Re-run the local parsers and save what they find; then prefer an embedded cover.
+    fn reparse(&self, id: i64, before: &Row) -> Result<(), String> {
+        if let Some(bytes) = reparse_local(&self.db, id, before)? {
+            if !before.has_cover || before.cover_source.as_deref() == Some("pdfpage") {
+                self.store_cover(id, &bytes, "embedded", before.cover_hash.as_deref());
+            }
+        }
+        Ok(())
+    }
+
+    fn store_cover(&self, id: i64, bytes: &[u8], source: &str, old: Option<&str>) -> bool {
+        store_cover(&self.db, &self.covers, id, bytes, source, old)
+    }
+
+    // ------------------------------------------------------------ full pipeline
+
+    /// Re-parse locally, then (if `online`) query the catalogues and merge.
+    pub fn enrich(&self, id: i64, mode: Mode, online: bool) -> Result<EnrichReport, String> {
+        let before = self.row(id)?;
+        let mut report = EnrichReport::default();
+        if let Err(e) = self.reparse(id, &before) {
+            log::warn!("book {id}: local re-parse: {e}");
+            report.log.push(format!("local: {e}"));
+        }
+        if online {
+            self.lookup_and_apply(id, mode, &mut report)?;
+        }
+        let after = self.row(id)?;
+        report.updated = changed_fields(&before, &after);
+        Ok(report)
+    }
+
+    fn lookup_and_apply(&self, id: i64, mode: Mode, report: &mut EnrichReport) -> Result<(), String> {
         let b = self.row(id)?;
         let sync_id = b.sync_id.clone().unwrap_or_else(|| format!("book-{id}"));
-        let cached = if force { None } else { self.cached(&sync_id) };
-        let meta = match cached {
-            Some(m) => Some(m),
-            None => {
-                let first_author = b.authors.split(';').next().map(|s| s.trim().to_string());
-                let m = online::fetch(b.isbn.as_deref(), &b.title, first_author.as_deref())?;
-                if let Some(m) = &m {
-                    let payload = serde_json::json!({
-                        "syncId": sync_id,
-                        "fetchedAt": now_ms(),
-                        "query": { "isbn": b.isbn, "title": b.title, "author": first_author },
-                        "data": m,
-                    });
-                    let tmp = self.cache_path(&sync_id).with_extension("json.tmp");
-                    if std::fs::write(&tmp, serde_json::to_vec_pretty(&payload).unwrap_or_default()).is_ok() {
-                        let _ = std::fs::rename(&tmp, self.cache_path(&sync_id));
-                    }
+        let author = b.authors.split(';').map(str::trim).find(|s| !s.is_empty()).map(str::to_string);
+        let q = Query { isbn: b.isbn.clone(), title: b.title.clone(), author };
+
+        let meta = match (mode, self.cached(&sync_id)) {
+            (Mode::Auto, Some(m)) => {
+                report.log.push(format!("cache {}", self.cache_path(&sync_id).display()));
+                Some(m)
+            }
+            _ => {
+                let lk = self.client().fetch(&q);
+                report.log.extend(lk.log.iter().cloned());
+                if lk.meta.is_none() && lk.requests > 0 && lk.failures == lk.requests {
+                    let last = lk.log.last().cloned().unwrap_or_default();
+                    let msg = format!("Couldn’t reach the book catalogues ({last})");
+                    report.error = Some(msg.clone());
+                    // don't mark as tried: retry when back online
+                    return if mode == Mode::User { Err(msg) } else { Ok(()) };
                 }
-                m
+                if let Some(m) = &lk.meta {
+                    self.write_cache(&sync_id, &q, m, &lk.log);
+                }
+                lk.meta
             }
         };
         let Some(m) = meta else {
-            // remember the miss so we don't hammer the APIs on every start
-            let _ = self.db.conn.lock().execute("UPDATE books SET meta_fetched=-1 WHERE id=?1", [id]);
-            return Ok(None);
+            if let Err(e) = self.db.conn.lock().execute("UPDATE books SET meta_fetched=-1 WHERE id=?1", [id]) {
+                log::warn!("mark book {id} as not found: {e}");
+            }
+            return Ok(());
         };
-        self.apply(id, &b, &m, force)?;
-        Ok(Some(m))
+        report.found = true;
+        report.sources = m.sources.clone();
+        self.apply(id, &m, false)?;
+        Ok(())
     }
 
-    fn apply(&self, id: i64, b: &BookRow, m: &OnlineMeta, force: bool) -> Result<(), String> {
-        let replace_names = force || b.quality == 0;
+    /// Write catalogue data into the book. `overwrite` = the user picked this exact
+    /// result in "Search Online", so non-empty values replace current ones.
+    pub fn apply(&self, id: i64, m: &OnlineMeta, overwrite: bool) -> Result<(), String> {
+        apply_meta(&self.db, &self.covers, &self.client(), id, m, overwrite)
+    }
+}
+
+fn e2<T>(r: rusqlite::Result<T>) -> Result<T, String> {
+    r.map_err(|e| e.to_string())
+}
+
+fn changed_fields(a: &Row, b: &Row) -> Vec<String> {
+    let mut out = vec![];
+    let mut chk = |name: &str, changed: bool| {
+        if changed {
+            out.push(name.to_string());
+        }
+    };
+    chk("Title", a.title != b.title);
+    chk("Authors", a.authors != b.authors);
+    chk("Publisher", a.publisher != b.publisher);
+    chk("Published", a.published != b.published);
+    chk("Language", a.language != b.language);
+    chk("Pages", a.page_count != b.page_count);
+    chk("ISBN", a.isbn != b.isbn);
+    chk("Genres", a.genres != b.genres);
+    chk("Synopsis", a.description != b.description);
+    chk("Cover", a.cover_hash != b.cover_hash);
+    out
+}
+
+pub(crate) fn load_row(db: &Db, id: i64) -> Result<Row, String> {
+        db
+            .conn
+            .lock()
+            .query_row(
+                "SELECT sync_id, title, authors, publisher, published, language, isbn, description, genres, page_count,
+                        meta_quality, meta_locked, cover_source, cover_hash IS NOT NULL, cover_hash
+                 FROM books WHERE id=?1",
+                [id],
+                |r| {
+                    Ok(Row {
+                        sync_id: r.get(0)?,
+                        title: r.get(1)?,
+                        authors: r.get(2)?,
+                        publisher: r.get(3)?,
+                        published: r.get(4)?,
+                        language: r.get(5)?,
+                        isbn: r.get(6)?,
+                        description: r.get(7)?,
+                        genres: r.get(8)?,
+                        page_count: r.get(9)?,
+                        quality: r.get(10)?,
+                        locked: r.get::<_, i64>(11)? != 0,
+                        cover_source: r.get(12)?,
+                        has_cover: r.get(13)?,
+                        cover_hash: r.get(14)?,
+                    })
+                },
+            )
+            .map_err(|e| format!("book {id} not found: {e}"))
+    }
+
+    /// The readable (non-audio) file of a book, else any file.
+pub(crate) fn primary_file(db: &Db, id: i64) -> Option<(PathBuf, String)> {
+    db
+        .conn
+        .lock()
+        .query_row(
+            "SELECT path, format FROM files WHERE book_id=?1
+             ORDER BY (format IN ('pdf','epub','mobi','azw3','azw','fb2')) DESC, COALESCE(updated,0) DESC LIMIT 1",
+            [id],
+            |r| Ok((PathBuf::from(r.get::<_, String>(0)?), r.get::<_, String>(1)?)),
+        )
+        .ok()
+}
+
+/// Re-run the file-name / embedded / copyright-page parser on the book's file and
+/// save what it finds straight away, so details show even when offline.
+/// Returns the embedded cover, if any.
+pub(crate) fn reparse_local(db: &Db, id: i64, before: &Row) -> Result<Option<Vec<u8>>, String> {
+        let Some((path, format)) = primary_file(db, id) else {
+            return Err("book has no files".into());
+        };
+        if !path.exists() {
+            return Err(format!("file not reachable: {}", path.display()));
+        }
+        let mut ex = meta::extract(&path, &format);
+        if ex.isbn.is_none() && format == "pdf" && before.isbn.is_none() {
+            ex.isbn = meta::pdf::scan_isbn(&path);
+        }
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+        let conn = db.conn.lock();
+        let fill = |col: &str, val: Option<&str>| -> rusqlite::Result<usize> {
+            match val.map(str::trim).filter(|v| !v.is_empty()) {
+                Some(v) => conn.execute(&format!("UPDATE books SET {col}=?1 WHERE id=?2 AND ({col} IS NULL OR {col}='')"), params![v, id]),
+                None => Ok(0),
+            }
+        };
+        let e = |r: rusqlite::Result<usize>| r.map_err(|e| e.to_string());
+        // replace a raw file-name title with the parsed one (never a user-edited title)
+        if let Some(t) = ex.title.as_deref().filter(|t| !t.is_empty()) {
+            if !before.locked && (looks_raw(&before.title, &stem) || before.title.trim().is_empty()) && t != before.title {
+                e(conn.execute("UPDATE books SET title=?1, meta_quality=0 WHERE id=?2", params![t, id]))?;
+            }
+        }
+        if !ex.authors.is_empty() {
+            e(fill("authors", Some(&ex.authors.join("; "))))?;
+        }
+        e(fill("publisher", ex.publisher.as_deref()))?;
+        e(fill("published", ex.published.as_deref()))?;
+        e(fill("language", ex.language.as_deref()))?;
+        e(fill("isbn", ex.isbn.as_deref()))?;
+        e(fill("description", ex.description.as_deref()))?;
+        if !ex.genres.is_empty() {
+            e(fill("genres", Some(&ex.genres.join("; "))))?;
+        }
+        if let Some(pc) = ex.page_count {
+            e(conn.execute("UPDATE books SET page_count=?1 WHERE id=?2 AND page_count IS NULL", params![pc, id]))?;
+        }
+        // keep the grouping key in sync with the cleaned title / authors
+        let (title, authors): (String, String) = e2(conn.query_row("SELECT title, authors FROM books WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))))?;
+        e(conn.execute("UPDATE books SET work_key=?1 WHERE id=?2", params![work_key(&title, &authors), id]))?;
+        Ok(ex.cover)
+    }
+
+pub(crate) fn store_cover(db: &Db, covers: &CoverCache, id: i64, bytes: &[u8], source: &str, old: Option<&str>) -> bool {
+        match covers.store(id, bytes) {
+            Ok((hash, pal)) => {
+                if let Some(old) = old.filter(|o| *o != hash) {
+                    covers.remove(id, old);
+                }
+                let res = db.conn.lock().execute(
+                    "UPDATE books SET cover_hash=?1, palette=?2, cover_source=?3 WHERE id=?4",
+                    params![hash, serde_json::to_string(&pal).unwrap_or_default(), source, id],
+                );
+                if let Err(e) = res {
+                    log::warn!("save cover for {id}: {e}");
+                    return false;
+                }
+                true
+            }
+            Err(e) => {
+                log::warn!("cover for {id} could not be decoded: {e}");
+                false
+            }
+        }
+    }
+
+    /// Write catalogue data into the book. `overwrite` = the user picked this exact
+    /// result in "Search Online", so non-empty values replace current ones.
+pub(crate) fn apply_meta(db: &Db, covers: &CoverCache, client: &online::Client, id: i64, m: &OnlineMeta, overwrite: bool) -> Result<(), String> {
+        let b = load_row(db, id)?;
         {
-            let conn = self.db.conn.lock();
-            let set = |col: &str, val: &Option<String>| -> rusqlite::Result<usize> {
-                match val.as_deref().filter(|v| !v.trim().is_empty()) {
-                    Some(v) if force => conn.execute(&format!("UPDATE books SET {col}=?1 WHERE id=?2"), params![v, id]),
-                    Some(v) => conn.execute(&format!("UPDATE books SET {col}=?1 WHERE id=?2 AND ({col} IS NULL OR {col}='')"), params![v, id]),
-                    None => Ok(0),
-                }
+            let conn = db.conn.lock();
+            let set = |col: &str, val: Option<&str>, replace: bool| -> Result<usize, String> {
+                let Some(v) = val.map(str::trim).filter(|v| !v.is_empty()) else { return Ok(0) };
+                let sql = if replace {
+                    format!("UPDATE books SET {col}=?1 WHERE id=?2")
+                } else {
+                    format!("UPDATE books SET {col}=?1 WHERE id=?2 AND ({col} IS NULL OR {col}='')")
+                };
+                conn.execute(&sql, params![v, id]).map_err(|e| format!("update {col}: {e}"))
             };
-            if replace_names {
-                if let Some(t) = m.title.as_deref().filter(|t| !t.is_empty()) {
-                    conn.execute("UPDATE books SET title=?1 WHERE id=?2", params![t, id]).map_err(|e| e.to_string())?;
-                }
-                if !m.authors.is_empty() {
-                    conn.execute("UPDATE books SET authors=?1 WHERE id=?2", params![m.authors.join("; "), id]).map_err(|e| e.to_string())?;
-                }
-            } else if !m.authors.is_empty() {
-                set("authors", &Some(m.authors.join("; "))).map_err(|e| e.to_string())?;
-            }
-            set("publisher", &m.publisher).map_err(|e| e.to_string())?;
-            set("published", &m.published).map_err(|e| e.to_string())?;
-            set("language", &m.language).map_err(|e| e.to_string())?;
-            set("isbn", &m.isbn).map_err(|e| e.to_string())?;
-            set("description", &m.description).map_err(|e| e.to_string())?;
-            if !m.genres.is_empty() {
-                set("genres", &Some(m.genres.join("; "))).map_err(|e| e.to_string())?;
-            }
+            // names: replace file-name-derived values, never ones the user typed
+            let names_replaceable = overwrite || (!b.locked && b.quality == 0);
+            set("title", m.title.as_deref(), names_replaceable)?;
+            let authors = m.authors.join("; ");
+            set("authors", Some(&authors), names_replaceable)?;
+            set("publisher", m.publisher.as_deref(), overwrite)?;
+            set("published", m.published.as_deref(), overwrite)?;
+            set("language", m.language.as_deref(), overwrite)?;
+            set("isbn", m.isbn.as_deref(), overwrite)?;
+            set("description", m.description.as_deref(), overwrite)?;
+            let genres = m.genres.join("; ");
+            set("genres", Some(&genres), overwrite)?;
             if let Some(pc) = m.page_count {
-                let sql = if force { "UPDATE books SET page_count=?1 WHERE id=?2" } else { "UPDATE books SET page_count=?1 WHERE id=?2 AND page_count IS NULL" };
-                conn.execute(sql, params![pc, id]).map_err(|e| e.to_string())?;
+                // the real PDF page count beats a catalogue's estimate
+                let sql = if overwrite { "UPDATE books SET page_count=?1 WHERE id=?2" } else { "UPDATE books SET page_count=?1 WHERE id=?2 AND page_count IS NULL" };
+                conn.execute(sql, params![pc, id]).map_err(|e| format!("update page_count: {e}"))?;
             }
             let (title, authors): (String, String) = conn
                 .query_row("SELECT title, authors FROM books WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -238,32 +517,22 @@ impl Enricher {
             conn.execute(
                 "UPDATE books SET work_key=?1, meta_fetched=?2, cover_url=COALESCE(?3, cover_url),
                    meta_quality=CASE WHEN ?4 THEN 2 ELSE meta_quality END WHERE id=?5",
-                params![work_key(&title, &authors), now_ms(), m.cover_url, replace_names, id],
+                params![work_key(&title, &authors), now_ms(), m.cover_url, names_replaceable && m.title.is_some(), id],
             )
             .map_err(|e| e.to_string())?;
+            if overwrite {
+                conn.execute("UPDATE books SET meta_locked=1 WHERE id=?1", [id]).map_err(|e| e.to_string())?;
+            }
         }
-        // high-res cover: replace missing covers and auto-rendered PDF first pages
-        let want_cover = force || !b.has_cover || b.cover_source.as_deref() == Some("pdfpage");
+        let b = load_row(db, id)?;
+        let want_cover = !b.has_cover || b.cover_source.as_deref() == Some("pdfpage") || (overwrite && b.cover_source.as_deref() != Some("user"));
         if want_cover {
-            if let Some(bytes) = m.cover_url.as_deref().and_then(online::download_cover) {
-                if let Ok((hash, pal)) = self.covers.store(id, &bytes) {
-                    let conn = self.db.conn.lock();
-                    let old: Option<String> = conn
-                        .query_row("SELECT cover_hash FROM books WHERE id=?1", [id], |r| r.get(0))
-                        .optional()
-                        .ok()
-                        .flatten()
-                        .flatten();
-                    if let Some(old) = old.filter(|o| *o != hash) {
-                        self.covers.remove(id, &old);
-                    }
-                    let _ = conn.execute(
-                        "UPDATE books SET cover_hash=?1, palette=?2, cover_source='online' WHERE id=?3",
-                        params![hash, serde_json::to_string(&pal).unwrap_or_default(), id],
-                    );
+            match m.cover_candidates().iter().find_map(|u| client.download_cover(u)) {
+                Some(bytes) => {
+                    store_cover(db, covers, id, &bytes, "online", b.cover_hash.as_deref());
                 }
+                None => log::info!("book {id}: no catalogue cover available"),
             }
         }
         Ok(())
     }
-}

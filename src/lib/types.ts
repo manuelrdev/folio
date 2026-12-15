@@ -206,3 +206,12 @@ export interface WatchStatus {
   mode: "watch" | "poll" | "missing";
   reason: string | null;
 }
+
+export interface EnrichReport {
+  found: boolean;
+  /** labels of fields that changed: "Publisher", "ISBN", … */
+  updated: string[];
+  sources: string[];
+  log: string[];
+  error: string | null;
+}

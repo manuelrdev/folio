@@ -2,7 +2,7 @@ import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { isTauri } from "./platform";
 import type {
   Book, BookDetail, Bookmark, Collection, Highlight, OnlineMeta, Scope, ScopeRules, Session, Stats,
-  SyncBook, SyncStatus, WatchStatus,
+  SyncBook, SyncStatus, WatchStatus, EnrichReport,
 } from "./types";
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -68,7 +68,10 @@ export const api = {
     }),
   resetMetadataLock: (id: number) => invoke<void>("reset_metadata_lock", { id }),
   setPageCount: (bookId: number, pages: number) => invoke<void>("set_page_count", { bookId, pages }),
-  fetchBookInfo: (id: number) => invoke<OnlineMeta | null>("fetch_book_info", { id }),
+  fetchBookInfo: (id: number) => invoke<{ book: BookDetail; report: EnrichReport }>("fetch_book_info", { id }),
+  searchOnline: (title: string, author: string | null, isbn: string | null) =>
+    invoke<OnlineMeta[]>("search_online", { title, author, isbn }),
+  applyOnline: (id: number, meta: OnlineMeta) => invoke<BookDetail>("apply_online", { id, meta }),
   enrichMissing: () => invoke<number>("enrich_missing"),
   watchStatus: () => invoke<WatchStatus[]>("get_watch_status"),
   syncStatus: () => invoke<SyncStatus>("sync_status"),

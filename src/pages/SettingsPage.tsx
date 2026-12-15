@@ -10,7 +10,7 @@ import { fileSrc, isTauri } from "../lib/platform";
 import { useLibrary } from "../store/library";
 import { useSettings, type BackdropPreset, type PictureId, type ReaderTheme } from "../store/settings";
 import { useUpdater } from "../store/updater";
-import { MetadataSettings, SyncSettings, useWatchStatus } from "./SyncSettings";
+import { MetadataSettings, ReparseAllRow, SyncSettings, useWatchStatus } from "./SyncSettings";
 
 function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
@@ -94,6 +94,7 @@ export function SettingsPage() {
             <RefreshCw size={15} className={scan.running ? "animate-spin" : ""} /> {scan.running ? "Scanning…" : "Rescan now"}
           </button>
         </div>
+        <ReparseAllRow />
       </Section>
 
       <Section title="Book Info" id="metadata">

@@ -88,10 +88,19 @@ pub fn extract(path: &Path, format: &str) -> Extracted {
         }
         ex.isbn = ex.isbn.or(p.isbn);
         ex.publisher = ex.publisher.or(p.publisher);
-        ex.published = ex.published.or(p.year);
+        // a year in the file name is the edition year; a PDF's creation date is not
+        if format == "pdf" && p.year.is_some() {
+            ex.published = p.year;
+        } else {
+            ex.published = ex.published.or(p.year);
+        }
     } else if title_is_name {
         ex.quality = 0;
     }
+    if let Some(t) = ex.title.as_deref() {
+        ex.title = Some(filename::clean_title(t));
+    }
+    ex.language = ex.language.map(|l| filename::language_name(&l));
     ex.title = clean(ex.title);
     ex.publisher = clean(ex.publisher);
     ex.description = clean(ex.description);

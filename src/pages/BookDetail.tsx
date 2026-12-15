@@ -45,6 +45,7 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
   const patchBook = useLibrary((s) => s.patchBook);
   const toast = useUI((s) => s.showToast);
   const [fetching, setFetching] = useState(false);
+  const [metaTab, setMetaTab] = useState<"edit" | "search">("edit");
 
   const load = useCallback(async () => {
     const [b, s, h] = await Promise.all([api.getBook(id), api.getSessions(id), api.listHighlights(id)]);
@@ -78,14 +79,23 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
     if (!book || fetching) return;
     setFetching(true);
     try {
-      const m = await api.fetchBookInfo(book.id);
-      if (m) {
-        await refreshBooks();
-        await load();
-        toast(`Updated from ${m.sources.join(" + ") || "online catalogues"}`);
-      } else toast("No match found online. Try editing the title or ISBN first.");
+      const { book: fresh, report } = await api.fetchBookInfo(book.id);
+      // show the new details right away, then refresh the library grid in the background
+      setBook(fresh);
+      patchBook(fresh.id, fresh as never);
+      refreshBooks();
+      const from = report.sources.join(" + ");
+      const fields = report.updated.join(", ");
+      if (report.found && fields) toast(`Updated from ${from}: ${fields}`);
+      else if (report.found) toast(`Already up to date with ${from}`);
+      else if (fields) toast(`No online match, but filled from the file: ${fields}. Use Edit → Search Online Manually for more.`);
+      else {
+        toast("No online match found. Opening Search Online Manually…");
+        setMetaTab("search");
+        setEditMeta(true);
+      }
     } catch (e) {
-      toast(`Couldn’t fetch book info: ${String(e).slice(0, 120)}`);
+      toast(`Couldn’t fetch book info: ${String(e).slice(0, 160)}`);
     } finally {
       setFetching(false);
     }
@@ -188,7 +198,7 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
               </IconBtn>
               <IconBtn label="Open file location" onClick={() => book.files[0] && reveal(book.files[0].path)}><FolderOpen size={16} /></IconBtn>
               <IconBtn label="Add to collection" onClick={() => setPickCollections(true)}><FolderPlus size={16} /></IconBtn>
-              <IconBtn label="Edit metadata" onClick={() => setEditMeta(true)}><Pencil size={16} /></IconBtn>
+              <IconBtn label="Edit metadata" onClick={() => { setMetaTab("edit"); setEditMeta(true); }}><Pencil size={16} /></IconBtn>
               <IconBtn label="Fetch Book Info (Open Library / Google Books)" onClick={fetchInfo}>
                 {fetching ? <Loader2 size={16} className="animate-spin" /> : <Globe size={16} />}
               </IconBtn>
@@ -258,6 +268,7 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
       <CollectionPicker open={pickCollections} onClose={() => setPickCollections(false)} bookId={book.id} memberOf={book.collections} onChange={load} />
       <MetadataDrawer
         open={editMeta}
+        initialTab={metaTab}
         book={book}
         onClose={() => setEditMeta(false)}
         onSaved={async () => {
@@ -337,7 +348,7 @@ function DetailsCard({ book, totalSize, onDate }: { book: Detail; totalSize: num
       <CardTitle>Details</CardTitle>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12.5px]">
         <Row k="Publisher" v={book.publisher} />
-        <Row k="Language" v={book.language?.toUpperCase()} />
+        <Row k="Language" v={book.language && book.language.length <= 3 ? book.language.toUpperCase() : book.language} />
         <Row k="Published" v={book.published} />
         <Row k="Size" v={fmtBytes(totalSize)} />
         {book.duration ? <Row k="Duration" v={fmtDuration(book.duration)} /> : <Row k="Pages" v={book.pageCount ? nf.format(book.pageCount) : null} />}

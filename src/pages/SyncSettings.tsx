@@ -164,25 +164,39 @@ export function SyncSettings() {
   );
 }
 
+type EnrichProgress = { done: number; total: number; current: string | null };
+
+/** Live "Enriching 4 / 15…" progress from the Rust metadata worker. */
+function useEnrichProgress() {
+  const [progress, setProgress] = useState<EnrichProgress | null>(null);
+  useEffect(() => {
+    if (!isTauri) return;
+    let un: (() => void) | undefined;
+    import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<EnrichProgress>("enrich-progress", (e) => setProgress(e.payload.total && e.payload.current ? e.payload : null)).then((u) => (un = u)));
+    return () => un?.();
+  }, []);
+  return progress;
+}
+
 export function MetadataSettings() {
   const auto = useSettings((s) => s.autoFetchMetadata);
   const set = useSettings((s) => s.set);
   const toast = useUI((s) => s.showToast);
-  const [progress, setProgress] = useState<{ remaining: number; current: string | null } | null>(null);
   const [metaDir, setMetaDir] = useState("");
+  const [key, setKey] = useState<string>("");
+  const [hasKey, setHasKey] = useState(false);
 
   useEffect(() => {
     api.appPaths().then((p) => setMetaDir(p.metadataDir ?? "")).catch(() => {});
-    if (!isTauri) return;
-    let un: (() => void) | undefined;
-    import("@tauri-apps/api/event").then(({ listen }) =>
-      listen<{ remaining: number; current: string | null }>("enrich-progress", (e) => setProgress(e.payload.remaining ? e.payload : null)).then((u) => (un = u)));
-    return () => un?.();
+    api.getSettings().then((s) => setHasKey(typeof s.googleBooksApiKey === "string" && !!s.googleBooksApiKey)).catch(() => {});
   }, []);
 
-  const enrich = async () => {
-    const n = await api.enrichMissing();
-    toast(n ? `Looking up ${n} book${n === 1 ? "" : "s"} online…` : "Every book already has its info");
+  const saveKey = async (v: string | null) => {
+    await api.setSetting("googleBooksApiKey", v ?? "");
+    setHasKey(!!v);
+    setKey("");
+    toast(v ? "Google Books API key saved" : "Google Books API key removed");
   };
 
   return (
@@ -191,23 +205,59 @@ export function MetadataSettings() {
         <div className="min-w-0 flex-1">
           <div className="text-sm">Fetch book info automatically</div>
           <div className="mt-0.5 text-xs text-ink-faint">
-            When new books are added, look up title, authors, cover, page count and synopsis on Open Library and Google Books (ISBN first, then title + author).
+            For new and incomplete books, look up title, authors, publisher, date, language, pages, ISBN, subjects, synopsis and a cover
+            on Open Library and Google Books (ISBN first, then title + author). Results are cached as JSON in {metaDir || "the app data folder"}.
           </div>
         </div>
         <Toggle checked={auto} onChange={(v) => set("autoFetchMetadata", v)} />
       </div>
-      <div className="flex items-center gap-6 px-5 py-4">
-        <div className="min-w-0 flex-1">
-          <div className="text-sm">Enrich missing metadata</div>
-          <div className="mt-0.5 truncate text-xs text-ink-faint" title={metaDir}>
-            {progress ? `Fetching… ${progress.remaining} left${progress.current ? ` · ${progress.current}` : ""}` : `Fetched info is cached as JSON in ${metaDir || "the app data folder"}`}
-          </div>
+      <div className="px-5 py-4">
+        <div className="text-sm">Google Books API key <span className="text-ink-faint">(optional)</span></div>
+        <div className="mt-0.5 text-xs text-ink-faint">
+          Google Books often refuses requests without a key (“quota exceeded”); Open Library is used either way. A free key from
+          Google Cloud Console → APIs &amp; Services → Credentials (enable “Books API”) makes Google results reliable.
         </div>
-        <button onClick={enrich} disabled={!!progress} className="btn-ghost flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm disabled:opacity-60">
-          {progress ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Enrich Missing Metadata
-        </button>
+        <div className="mt-2 flex gap-2">
+          {hasKey ? (
+            <>
+              <span className="flex-1 self-center text-sm text-accent">Key saved</span>
+              <button onClick={() => saveKey(null)} className="btn-ghost rounded-lg px-3 py-1.5 text-xs">Remove</button>
+            </>
+          ) : (
+            <>
+              <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="AIza…" autoComplete="off" spellCheck={false}
+                className="min-w-0 flex-1 rounded-lg border border-line bg-black/30 px-3 py-1.5 font-mono text-sm outline-none focus:border-line-strong" />
+              <button onClick={() => key.trim() && saveKey(key.trim())} disabled={!key.trim()} className="btn-ghost rounded-lg px-3 py-1.5 text-sm disabled:opacity-50">Save</button>
+            </>
+          )}
+        </div>
       </div>
     </>
+  );
+}
+
+/** Settings → Library: re-read every file and fetch details for books with gaps. */
+export function ReparseAllRow() {
+  const toast = useUI((s) => s.showToast);
+  const progress = useEnrichProgress();
+  const run = async () => {
+    const n = await api.enrichMissing();
+    toast(n ? `Re-parsing and fetching details for ${n} book${n === 1 ? "" : "s"}…` : "Every book already has complete details");
+  };
+  return (
+    <div className="flex items-center gap-6 px-5 py-4">
+      <div className="min-w-0 flex-1">
+        <div className="text-sm">Re-parse &amp; fetch metadata for all books</div>
+        <div className="mt-0.5 truncate text-xs text-ink-faint">
+          {progress
+            ? `Enriching ${Math.min(progress.done + 1, progress.total)} / ${progress.total}… ${progress.current ?? ""}`
+            : "Re-reads file names, embedded data and PDF copyright pages, then fills empty fields from Open Library / Google Books."}
+        </div>
+      </div>
+      <button onClick={run} disabled={!!progress} className="btn-ghost flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm disabled:opacity-60">
+        {progress ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Re-parse &amp; Fetch All
+      </button>
+    </div>
   );
 }
 
