@@ -1,0 +1,66 @@
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { isTauri } from "./platform";
+import type {
+  Book, BookDetail, Bookmark, Collection, Highlight, Scope, ScopeRules, Session, Stats,
+} from "./types";
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!isTauri) {
+    const { mockInvoke } = await import("./mock");
+    return mockInvoke(cmd, args) as T;
+  }
+  return tauriInvoke<T>(cmd, args);
+}
+
+export const api = {
+  appPaths: () => invoke<{ dataDir: string; coverDir: string }>("app_paths"),
+  getLibrary: () => invoke<Book[]>("get_library"),
+  getBook: (id: number) => invoke<BookDetail>("get_book", { id }),
+  updateBook: (id: number, patch: Record<string, unknown>) => invoke<void>("update_book", { id, patch }),
+  saveProgress: (fileId: number, progress: number, location: string | null) =>
+    invoke<void>("save_progress", { fileId, progress, location }),
+  touchBook: (id: number) => invoke<void>("touch_book", { id }),
+  startSession: (bookId: number, fileId: number | null, progress: number) =>
+    invoke<number>("start_session", { bookId, fileId, progress }),
+  updateSession: (id: number, seconds: number, progress: number) =>
+    invoke<void>("update_session", { id, seconds, progress }),
+  getSessions: (bookId: number) => invoke<Session[]>("get_sessions", { bookId }),
+  getHistory: (limit = 200) => invoke<Session[]>("get_history", { limit }),
+  getStats: () => invoke<Stats>("get_stats"),
+  listHighlights: (bookId?: number) => invoke<Highlight[]>("list_highlights", { bookId: bookId ?? null }),
+  addHighlight: (h: { bookId: number; fileId: number | null; location: string; text: string; note?: string | null; color?: string }) =>
+    invoke<number>("add_highlight", { note: null, color: null, ...h }),
+  updateHighlight: (id: number, note: string | null, color?: string | null) =>
+    invoke<void>("update_highlight", { id, note, color: color ?? null }),
+  deleteHighlight: (id: number) => invoke<void>("delete_highlight", { id }),
+  listBookmarks: (bookId: number) => invoke<Bookmark[]>("list_bookmarks", { bookId }),
+  addBookmark: (bookId: number, fileId: number | null, location: string, label: string | null) =>
+    invoke<number>("add_bookmark", { bookId, fileId, location, label }),
+  deleteBookmark: (id: number) => invoke<void>("delete_bookmark", { id }),
+  listCollections: () => invoke<Collection[]>("list_collections"),
+  createCollection: (name: string) => invoke<number>("create_collection", { name }),
+  renameCollection: (id: number, name: string) => invoke<void>("rename_collection", { id, name }),
+  deleteCollection: (id: number) => invoke<void>("delete_collection", { id }),
+  setInCollection: (collectionId: number, bookId: number, member: boolean) =>
+    invoke<void>("set_in_collection", { collectionId, bookId, member }),
+  listScopes: () => invoke<Scope[]>("list_scopes"),
+  saveScope: (id: number | null, name: string, icon: string | null, rules: ScopeRules) =>
+    invoke<number>("save_scope", { id, name, icon, rules }),
+  deleteScope: (id: number) => invoke<void>("delete_scope", { id }),
+  getSettings: () => invoke<Record<string, unknown>>("get_settings"),
+  setSetting: (key: string, value: unknown) => invoke<void>("set_setting", { key, value }),
+  getLibraryFolders: () => invoke<string[]>("get_library_folders"),
+  addLibraryFolder: (path: string) => invoke<string[]>("add_library_folder", { path }),
+  removeLibraryFolder: (path: string) => invoke<string[]>("remove_library_folder", { path }),
+  rescan: () => invoke<void>("rescan_library"),
+  getHtmlContent: (fileId: number) => invoke<string>("get_html_content", { fileId }),
+  comicInfo: (fileId: number) => invoke<{ count: number; names: string[] }>("comic_info", { fileId }),
+  setCover: (bookId: number, opts: { dataBase64?: string; path?: string; onlyIfMissing?: boolean }) =>
+    invoke<void>("set_cover", {
+      bookId,
+      dataBase64: opts.dataBase64 ?? null,
+      path: opts.path ?? null,
+      onlyIfMissing: opts.onlyIfMissing ?? false,
+    }),
+  resetMetadataLock: (id: number) => invoke<void>("reset_metadata_lock", { id }),
+};
