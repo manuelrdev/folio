@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 
-pub const USER_AGENT: &str = "FolioDesktop/0.2 (+https://github.com/manuelrdev/folio)";
+pub const USER_AGENT: &str = "FolioDesktop/0.2.2 (+https://github.com/manuelrdev/folio)";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
