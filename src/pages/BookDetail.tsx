@@ -1,18 +1,18 @@
 import {
   BookOpen, ChevronLeft, Eye, EyeOff, FolderOpen, FolderPlus, Headphones, PenLine, Pencil, FileText, Clock, Activity,
-  Timer, Percent, Globe, Loader2,
+  Timer, Percent, Globe, Loader2, ChevronRight, Search, StickyNote,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Carousel } from "../components/common/Carousel";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Cover } from "../components/common/Cover";
 import { Badge, Card, ProgressBar, StarRating } from "../components/common/ui";
 import { CollectionPicker } from "../components/shell/Editors";
 import { api } from "../lib/api";
 import { dayKey, fmtBytes, fmtDate, fmtDuration, fmtLabel, isAudioFormat, pct, relTime } from "../lib/format";
 import { openBook } from "../lib/open";
-import { isTauri } from "../lib/platform";
-import type { BookDetail as Detail, Highlight, Session, Status } from "../lib/types";
+import { isTauri, modKey } from "../lib/platform";
+import type { Book, BookDetail as Detail, Highlight, Session, Status } from "../lib/types";
+import { hlColor, hlPlace } from "../lib/highlights";
 import { useLibrary } from "../store/library";
 import { useRouter } from "../store/router";
 import { useTheme } from "../store/theme";
@@ -135,158 +135,125 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
   const glow = book.palette?.vibrant ?? "#10d9a8";
 
   return (
-    <div className="pb-16">
-      {/* top bar */}
-      <div className="sticky top-0 z-10 flex items-center gap-6 border-b border-line/50 bg-[rgba(9,13,18,0.55)] px-10 py-3 backdrop-blur-xl">
-        <button onClick={back} className="flex items-center gap-1 text-sm text-ink-soft hover:text-ink">
-          <ChevronLeft size={16} /> {stack.length ? backLabel : "Dashboard"}
-        </button>
-        <div className="flex gap-1">
-          {([["details", "Details"], ["files", "Files"], ["log", "Reading Log"], ["highlights", "Highlights"]] as [Tab, string][]).map(([k, label]) => (
-            <button key={k} onClick={() => setTab(k)} className={`relative rounded-lg px-3 py-1.5 text-[13px] ${tab === k ? "text-ink" : "text-ink-soft hover:text-ink"}`}>
-              {tab === k && <motion.span layoutId="detail-tab" className="absolute inset-0 rounded-lg bg-white/[0.08]" />}
-              <span className="relative">{label}{k === "highlights" && highlights.length ? ` · ${highlights.length}` : ""}</span>
+    <div className="pb-6">
+      {/* compact top bar */}
+      <div className="sticky top-0 z-10 border-b border-line/50 bg-[rgba(9,13,18,0.55)] backdrop-blur-xl">
+        <div className="mx-auto flex h-11 w-full max-w-[1680px] items-center gap-4 px-5">
+          <button onClick={back} className="flex items-center gap-1 text-[13px] text-ink-soft hover:text-ink">
+            <ChevronLeft size={16} /> {stack.length ? backLabel : "Dashboard"}
+          </button>
+          <div className="flex gap-0.5">
+            {([["details", "Details"], ["files", "Files"], ["log", "Reading Log"], ["highlights", "Highlights"]] as [Tab, string][]).map(([k, label]) => (
+              <button key={k} role="tab" onClick={() => setTab(k)} className={`relative rounded-full px-3 py-1 text-[12.5px] ${tab === k ? "text-ink" : "text-ink-soft hover:text-ink"}`}>
+                {tab === k && <motion.span layoutId="detail-tab" className="absolute inset-0 rounded-full bg-white/[0.09]" />}
+                <span className="relative">{label}{k === "highlights" && highlights.length ? ` · ${highlights.length}` : ""}</span>
+              </button>
+            ))}
+          </div>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button onClick={() => useUI.getState().setPalette(true)} className="flex items-center gap-2 rounded-lg border border-line bg-white/[0.03] px-2.5 py-1 text-[12px] text-ink-faint hover:border-line-strong hover:text-ink-soft">
+              <Search size={13} /> Search <kbd className="rounded bg-white/10 px-1 font-sans text-[10px]">{modKey} K</kbd>
             </button>
-          ))}
+          </div>
         </div>
       </div>
 
-      <div className="mx-auto grid max-w-[1560px] grid-cols-[minmax(200px,260px)_minmax(0,1fr)] gap-x-8 gap-y-6 px-10 pt-8 xl:grid-cols-[clamp(220px,18vw,280px)_minmax(0,1fr)_clamp(280px,22vw,340px)] 2xl:gap-x-10">
-        {/* LEFT */}
-        <div className="space-y-4">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden rounded-2xl"
-            style={{ boxShadow: `0 30px 80px -20px ${glow}88, 0 0 0 1px rgba(255,255,255,0.06)`, viewTransitionName: "cover-hero" } as React.CSSProperties}
-          >
-            <Cover book={book} size="lg" rounded="rounded-2xl" />
-          </motion.div>
-          <div className="flex gap-2">
+      <div className="mx-auto w-full max-w-[1680px] px-5 py-4">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]">
+          {/* LEFT RAIL */}
+          <div className="mx-auto flex w-full max-w-[260px] flex-col gap-3 lg:mx-0">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden rounded-xl"
+              style={{ boxShadow: `0 24px 60px -18px ${glow}99, 0 8px 18px -8px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.07)`, viewTransitionName: "cover-hero" } as React.CSSProperties}
+            >
+              <Cover book={book} size="lg" rounded="rounded-xl" />
+            </motion.div>
             {readFiles.length > 0 && (
-              <button onClick={() => openBook(book, { prefer: "read" })} className="btn-accent flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold">
-                <BookOpen size={17} /> {book.progress > 0 && book.progress < 1 && !audioFiles.length ? "Continue" : "Read"}
+              <button onClick={() => openBook(book, { prefer: "read" })} className="btn-accent flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold">
+                <BookOpen size={16} /> {book.progress > 0 && book.progress < 1 ? "Continue" : "Read"}
               </button>
             )}
             {audioFiles.length > 0 && (
               <button onClick={() => openBook(book, { prefer: "audio" })}
-                className={`${readFiles.length ? "btn-ghost" : "btn-accent"} flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold`}>
-                <Headphones size={17} /> Listen
+                className={`${readFiles.length ? "btn-ghost" : "btn-accent"} flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold`}>
+                <Headphones size={16} /> Listen
               </button>
             )}
+            <div className="grid grid-cols-5 gap-1.5">
+              <IconBtn label={book.status === "completed" ? "Mark as unread" : "Mark as read"} onClick={() => update({ status: book.status === "completed" ? "unread" : "completed" })}>
+                {book.status === "completed" ? <EyeOff size={16} /> : <Eye size={16} />}
+              </IconBtn>
+              <IconBtn label="Open file location" onClick={() => book.files[0] && reveal(book.files[0].path)}><FolderOpen size={16} /></IconBtn>
+              <IconBtn label="Add to collection" onClick={() => setPickCollections(true)}><FolderPlus size={16} /></IconBtn>
+              <IconBtn label="Edit metadata" onClick={() => setEditMeta(true)}><Pencil size={16} /></IconBtn>
+              <IconBtn label="Fetch Book Info (Open Library / Google Books)" onClick={fetchInfo}>
+                {fetching ? <Loader2 size={16} className="animate-spin" /> : <Globe size={16} />}
+              </IconBtn>
+            </div>
+            <FormatsCard book={book} onOpen={(fid) => openBook(book, { fileId: fid })} />
           </div>
-          <div className="grid grid-cols-5 gap-2">
-            <IconBtn label={book.status === "completed" ? "Mark as unread" : "Mark as read"} onClick={() => update({ status: book.status === "completed" ? "unread" : "completed" })}>
-              {book.status === "completed" ? <EyeOff size={17} /> : <Eye size={17} />}
-            </IconBtn>
-            <IconBtn label="Open file location" onClick={() => book.files[0] && reveal(book.files[0].path)}><FolderOpen size={17} /></IconBtn>
-            <IconBtn label="Add to collection" onClick={() => setPickCollections(true)}><FolderPlus size={17} /></IconBtn>
-            <IconBtn label="Edit metadata" onClick={() => setEditMeta(true)}><Pencil size={17} /></IconBtn>
-            <IconBtn label="Fetch Book Info (Open Library / Google Books)" onClick={fetchInfo}>
-              {fetching ? <Loader2 size={17} className="animate-spin" /> : <Globe size={17} />}
-            </IconBtn>
-          </div>
-        </div>
 
-        {/* CENTER */}
-        <div className="min-w-0 space-y-5">
-          {tab === "details" && (
-            <>
-              <div>
-                {book.series && (
-                  <button onClick={() => useRouter.getState().go({ name: "filter", kind: "series", value: book.series! })}
-                    className="mb-1 text-[12px] font-semibold uppercase tracking-[0.14em] text-accent hover:underline">
-                    {book.series}{book.seriesIndex != null ? ` · #${book.seriesIndex}` : ""}
+          {/* RIGHT CONTENT */}
+          <div className="min-w-0">
+            <div className="mb-3">
+              {book.series && (
+                <button onClick={() => useRouter.getState().go({ name: "filter", kind: "series", value: book.series! })}
+                  className="mb-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-accent hover:underline">
+                  {book.series}{book.seriesIndex != null ? ` · #${book.seriesIndex}` : ""}
+                </button>
+              )}
+              <h1 className="line-clamp-2 break-words font-semibold leading-tight tracking-tight" style={{ fontSize: "clamp(1.25rem, 1.9vw, 1.75rem)" }} title={book.title}>
+                {book.title}
+              </h1>
+              <div className="mt-0.5 flex flex-wrap gap-x-1.5 text-sm text-white/70">
+                {book.authors.length ? book.authors.map((a, i) => (
+                  <button key={a} onClick={() => useRouter.getState().go({ name: "filter", kind: "author", value: a })} className="hover:text-ink hover:underline">
+                    {a}{i < book.authors.length - 1 ? "," : ""}
                   </button>
-                )}
-                <h1 className="max-w-[46ch] text-balance break-words font-serif font-semibold tracking-tight" style={{ fontSize: "clamp(1.35rem, 2.2vw, 2.1rem)", lineHeight: 1.2 }}>{book.title}</h1>
-                <div className="mt-2 flex flex-wrap gap-x-2 text-[15px] text-ink-soft">
-                  {book.authors.length ? book.authors.map((a, i) => (
-                    <button key={a} onClick={() => useRouter.getState().go({ name: "filter", kind: "author", value: a })} className="hover:text-ink hover:underline">
-                      {a}{i < book.authors.length - 1 ? "," : ""}
-                    </button>
-                  )) : <span>Unknown author</span>}
-                </div>
+                )) : <span>Unknown author</span>}
               </div>
-
-              <div className="flex flex-wrap items-center gap-4">
-                <StarRating value={book.rating} onChange={(v) => update({ rating: v })} />
-                <select
-                  value={book.status}
-                  onChange={(e) => update({ status: e.target.value })}
-                  className="glass rounded-lg px-3 py-1.5 text-[13px] outline-none"
-                >
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <StarRating value={book.rating} onChange={(v) => update({ rating: v })} />
+                  <span className="text-[12px] tabular-nums text-ink-faint">{book.rating ? book.rating.toFixed(1) : "—"}</span>
+                </div>
+                <select value={book.status} onChange={(e) => update({ status: e.target.value })}
+                  className="glass rounded-lg px-2.5 py-1 text-[12.5px] outline-none">
                   {(Object.keys(STATUS_LABEL) as Status[]).map((s) => <option key={s} value={s} className="bg-elevated">{STATUS_LABEL[s]}</option>)}
                 </select>
-                <div className="flex items-center gap-1.5">
-                  {book.formats.map((f) => <Badge key={f} accent>{fmtLabel(f)}</Badge>)}
+                <div className="flex items-center gap-1">{book.formats.map((f) => <Badge key={f} accent>{fmtLabel(f)}</Badge>)}</div>
+                <div className="flex items-center gap-2 text-[12px] tabular-nums text-ink-soft">
+                  <ProgressBar value={book.progress} className="w-48" />
+                  <span className="whitespace-nowrap">{progressLabel(book)}</span>
                 </div>
               </div>
-
-              <div className="flex items-center gap-3">
-                <ProgressBar value={book.progress} height="h-2" className="max-w-md" />
-                <span className="text-sm tabular-nums text-ink-soft">{pct(book.progress)}</span>
-              </div>
-
-              <SynopsisCard book={book} onSave={(review) => update({ review })} />
-              <AnalyticsCard book={book} sessions={sessions} />
-            </>
-          )}
-          {tab === "files" && <FilesTab book={book} />}
-          {tab === "log" && <LogTab sessions={sessions} />}
-          {tab === "highlights" && (
-            highlights.length ? (
-              <Card className="p-4">
-                <HighlightOutline highlights={highlights} onJump={openHighlight} variant="page" />
-              </Card>
-            ) : <Card className="p-10 text-center text-sm text-ink-faint">No highlights yet. Select text while reading a PDF or EPUB to highlight it and add notes.</Card>
-          )}
-        </div>
-
-        {/* RIGHT */}
-        <div className="col-span-2 space-y-5 xl:col-span-1">
-          <Card className="p-5" lit>
-            <h3 className="mb-3 text-[13px] font-semibold uppercase tracking-[0.1em] text-ink-soft">Details</h3>
-            <dl className="space-y-2.5 text-[13px]">
-              <Row k="Publisher" v={book.publisher} />
-              <Row k="Published" v={book.published} />
-              <Row k="Language" v={book.language?.toUpperCase()} />
-              {book.duration ? <Row k="Duration" v={fmtDuration(book.duration)} /> : <Row k="Pages" v={book.pageCount ? String(book.pageCount) : null} />}
-              <Row k="ISBN" v={book.isbn} mono />
-              <Row k="File Size" v={fmtBytes(totalSize)} />
-              <Row k="Library" v={book.categories.map((c) => ({ audio: "Audiobooks", book: "Books", comic: "Comics & Manga" }[c])).join(", ")} />
-              <Row k="Genres" v={book.genres.join(", ") || null} />
-              <Row k="Date Added" v={fmtDate(book.dateAdded)} />
-              <DateRow k="Start Date" value={book.startDate} onChange={(v) => update({ startDate: v })} />
-              <DateRow k="Finish Date" value={book.finishDate} onChange={(v) => update({ finishDate: v })} />
-            </dl>
-          </Card>
-          <Card className="p-5">
-            <h3 className="mb-3 text-[13px] font-semibold uppercase tracking-[0.1em] text-ink-soft">Formats</h3>
-            <div className="space-y-3">
-              {book.files.map((f) => (
-                <button key={f.id} onClick={() => openBook(book, { fileId: f.id })} className="block w-full rounded-xl border border-line bg-white/[0.02] p-3 text-left hover:border-line-strong">
-                  <div className="flex items-center justify-between">
-                    <Badge accent>{fmtLabel(f.format)}</Badge>
-                    <span className="text-xs text-ink-faint">{fmtBytes(f.size)} · {f.fileCount} file{f.fileCount === 1 ? "" : "s"}</span>
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <ProgressBar value={f.progress} />
-                    <span className="text-[11px] tabular-nums text-ink-faint">{pct(f.progress)}</span>
-                  </div>
-                </button>
-              ))}
             </div>
-          </Card>
-        </div>
-      </div>
 
-      {similar.length > 0 && (
-        <div className="mt-12 px-10">
-          <Carousel title="Similar Books" books={similar} />
+            {tab === "details" && (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_0.85fr]">
+                <SynopsisCard book={book} onSave={(review) => update({ review })} />
+                <DetailsCard book={book} totalSize={totalSize} onDate={(k, v) => update({ [k]: v })} />
+                <AnalyticsCard book={book} sessions={sessions} />
+                <HighlightsPreview highlights={highlights} onOpen={openHighlight} onViewAll={() => setTab("highlights")} />
+              </div>
+            )}
+            {tab === "files" && <FilesTab book={book} />}
+            {tab === "log" && <LogTab sessions={sessions} />}
+            {tab === "highlights" && (
+              highlights.length ? (
+                <Card className="p-4">
+                  <HighlightOutline highlights={highlights} onJump={openHighlight} variant="page" />
+                </Card>
+              ) : <Card className="p-8 text-center text-sm text-ink-faint">No highlights yet. Select text while reading a PDF or EPUB to highlight it and add notes.</Card>
+            )}
+          </div>
         </div>
-      )}
+
+        {similar.length > 0 && <SimilarStrip books={similar} />}
+      </div>
 
       <CollectionPicker open={pickCollections} onClose={() => setPickCollections(false)} bookId={book.id} memberOf={book.collections} onChange={load} />
       <MetadataDrawer
@@ -305,17 +272,138 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
 
 function IconBtn({ children, label, onClick }: { children: ReactNode; label: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} title={label} aria-label={label} className="btn-ghost flex items-center justify-center rounded-xl py-2.5 text-ink-soft hover:text-ink">
+    <button onClick={onClick} title={label} aria-label={label} className="btn-ghost flex items-center justify-center rounded-lg py-2 text-ink-soft hover:text-ink">
       {children}
     </button>
   );
 }
 
+const nf = new Intl.NumberFormat();
+
+function progressLabel(book: Detail): string {
+  const p = `${Math.round(book.progress * 100)}% completed`;
+  if (book.duration) return `${p} · ${fmtDuration(book.duration * book.progress, true)} of ${fmtDuration(book.duration, true)}`;
+  if (book.pageCount) return `${p} · ${nf.format(Math.round(book.progress * book.pageCount))} of ${nf.format(book.pageCount)} pages`;
+  return p;
+}
+
+function CardTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="mb-2.5 flex items-center justify-between gap-2">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-soft">{children}</h3>
+      {action}
+    </div>
+  );
+}
+
+function FormatsCard({ book, onOpen }: { book: Detail; onOpen: (fileId: number) => void }) {
+  return (
+    <Card className="rounded-xl p-3">
+      <CardTitle>Formats</CardTitle>
+      <div className="space-y-2">
+        {book.files.map((f) => (
+          <button key={f.id} onClick={() => onOpen(f.id)} className="block w-full rounded-lg border border-line bg-white/[0.02] p-2 text-left hover:border-line-strong">
+            <div className="flex items-center justify-between gap-2">
+              <Badge accent>{fmtLabel(f.format)}</Badge>
+              <span className="truncate text-[11px] text-ink-faint">
+                {fmtBytes(f.size)}
+                {isAudioFormat(f.format) ? (book.duration ? ` · ${fmtDuration(book.duration, true)}` : "") : book.pageCount ? ` · ${nf.format(book.pageCount)} pages` : ""}
+              </span>
+            </div>
+            <div className="mt-1.5 flex items-center gap-2">
+              <ProgressBar value={f.progress} />
+              <span className="shrink-0 text-[10.5px] tabular-nums text-ink-faint">{pct(f.progress)} read</span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 function Row({ k, v, mono }: { k: string; v: string | null | undefined; mono?: boolean }) {
   return (
-    <div className="flex justify-between gap-4">
+    <div className="flex min-w-0 items-baseline justify-between gap-3">
       <dt className="shrink-0 text-ink-faint">{k}</dt>
-      <dd className={`truncate text-right text-ink ${mono ? "font-mono text-[12px]" : ""}`} title={v ?? ""}>{v || "—"}</dd>
+      <dd className={`truncate text-right text-ink ${mono ? "font-mono text-[11.5px]" : ""}`} title={v ?? ""}>{v || "—"}</dd>
+    </div>
+  );
+}
+
+function DetailsCard({ book, totalSize, onDate }: { book: Detail; totalSize: number; onDate: (k: "startDate" | "finishDate", v: number | null) => void }) {
+  const library = book.categories.map((c) => ({ audio: "Audiobooks", book: "Books", comic: "Comics" }[c])).join(", ");
+  return (
+    <Card className="rounded-xl p-4">
+      <CardTitle>Details</CardTitle>
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12.5px]">
+        <Row k="Publisher" v={book.publisher} />
+        <Row k="Language" v={book.language?.toUpperCase()} />
+        <Row k="Published" v={book.published} />
+        <Row k="Size" v={fmtBytes(totalSize)} />
+        {book.duration ? <Row k="Duration" v={fmtDuration(book.duration)} /> : <Row k="Pages" v={book.pageCount ? nf.format(book.pageCount) : null} />}
+        <Row k="Library" v={library} />
+        <Row k="ISBN" v={book.isbn} mono />
+        <DateRow k="Started" value={book.startDate} onChange={(v) => onDate("startDate", v)} />
+        {book.genres.length > 0 ? <Row k="Genres" v={book.genres.join(", ")} /> : <Row k="Added" v={fmtDate(book.dateAdded)} />}
+        {book.status === "completed" || book.finishDate ? <DateRow k="Finished" value={book.finishDate} onChange={(v) => onDate("finishDate", v)} /> : <div />}
+      </dl>
+    </Card>
+  );
+}
+
+function HighlightsPreview({ highlights, onOpen, onViewAll }: { highlights: Highlight[]; onOpen: (h: Highlight) => void; onViewAll: () => void }) {
+  const recent = [...highlights].sort((a, b) => (b.updated || b.created) - (a.updated || a.created)).slice(0, 3);
+  return (
+    <Card className="rounded-xl p-4">
+      <CardTitle action={highlights.length ? <button onClick={onViewAll} className="text-[11.5px] text-accent hover:underline">View all</button> : undefined}>
+        Highlights &amp; Notes{highlights.length ? ` (${highlights.length})` : ""}
+      </CardTitle>
+      {recent.length === 0 ? (
+        <p className="text-[13px] text-ink-faint">Select text while reading to add highlights &amp; notes.</p>
+      ) : (
+        <div className="space-y-2">
+          {recent.map((h) => {
+            const c = hlColor(h.color);
+            return (
+              <button key={h.id} onClick={() => onOpen(h)}
+                className="block w-full rounded-lg border-l-[3px] px-3 py-2 text-left transition-colors hover:brightness-125"
+                style={{ borderColor: c, background: `color-mix(in srgb, ${c} 11%, rgba(255,255,255,0.02))` }}>
+                <span className="line-clamp-2 font-serif text-[13.5px] leading-snug text-ink">“{h.text.trim()}”</span>
+                {h.note && <span className="mt-1 line-clamp-1 flex items-center gap-1 text-[11.5px] text-ink-soft"><StickyNote size={11} className="shrink-0" />{h.note}</span>}
+                <span className="mt-0.5 block text-[10.5px] text-ink-faint">{hlPlace(h)} · {relTime(h.updated || h.created)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function SimilarStrip({ books }: { books: Book[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const scroll = (d: number) => ref.current?.scrollBy({ left: d * ref.current.clientWidth * 0.8, behavior: "smooth" });
+  return (
+    <div className="mt-4 border-t border-white/[0.08] pt-3">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-soft">Similar Books</h3>
+        <div className="flex gap-1">
+          <button onClick={() => scroll(-1)} className="rounded-md p-1 text-ink-faint hover:bg-white/10 hover:text-ink" aria-label="Scroll left"><ChevronLeft size={15} /></button>
+          <button onClick={() => scroll(1)} className="rounded-md p-1 text-ink-faint hover:bg-white/10 hover:text-ink" aria-label="Scroll right"><ChevronRight size={15} /></button>
+        </div>
+      </div>
+      <div ref={ref} className="no-scrollbar flex gap-2 overflow-x-auto">
+        {books.map((b) => (
+          <button key={b.id} onClick={() => useRouter.getState().go({ name: "book", id: b.id })}
+            className="flex w-[210px] shrink-0 items-center gap-2.5 rounded-lg border border-transparent p-1.5 text-left hover:border-line hover:bg-white/[0.04]">
+            <div className="w-9 shrink-0 overflow-hidden rounded"><Cover book={b} rounded="rounded" /></div>
+            <div className="min-w-0">
+              <div className="line-clamp-2 text-[12.5px] font-medium leading-snug">{b.title}</div>
+              <div className="truncate text-[11px] text-ink-faint">{b.authors[0] ?? "Unknown author"}</div>
+            </div>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -327,22 +415,22 @@ function DateRow({ k, value, onChange }: { k: string; value: number | null; onCh
   // which looked like a real start/finish date. Show an em dash until one is set.
   if (!value && !editing) {
     return (
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-3">
         <dt className="text-ink-faint">{k}</dt>
         <button onClick={() => setEditing(true)} className="rounded-md px-1 text-ink-faint hover:bg-white/5 hover:text-ink" title={`Set ${k.toLowerCase()}`}>—</button>
       </div>
     );
   }
   return (
-    <div className="flex items-center justify-between gap-4">
-      <dt className="text-ink-faint">{k}</dt>
+    <div className="flex min-w-0 items-center justify-between gap-3">
+      <dt className="shrink-0 text-ink-faint">{k}</dt>
       <input
         autoFocus={editing && !value}
         onBlur={() => setEditing(false)}
         type="date"
         value={v}
         onChange={(e) => onChange(e.target.value ? new Date(e.target.value + "T12:00:00").getTime() : null)}
-        className="rounded-md bg-transparent text-right text-ink outline-none [color-scheme:dark] hover:bg-white/5"
+        className="min-w-0 rounded-md bg-transparent text-right text-[12px] text-ink outline-none [color-scheme:dark] hover:bg-white/5"
       />
     </div>
   );
@@ -353,47 +441,46 @@ function SynopsisCard({ book, onSave }: { book: Detail; onSave: (r: string | nul
   const [draft, setDraft] = useState(book.review ?? "");
   const [expanded, setExpanded] = useState(false);
   useEffect(() => setDraft(book.review ?? ""), [book.review]);
-  const long = (book.description?.length ?? 0) > 420;
+  const long = (book.description?.length ?? 0) > 300;
   return (
-    <Card className="p-6" lit>
-      <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-[0.1em] text-ink-soft">Synopsis</h3>
-      <p className={`font-serif text-[15.5px] leading-relaxed text-ink/90 ${!expanded && long ? "line-clamp-5" : ""}`}>
-        {book.description || "No synopsis yet. Use the metadata editor to add one or fetch it online."}
+    <Card className="rounded-xl p-4" lit>
+      <CardTitle>Synopsis</CardTitle>
+      <p className={`text-sm leading-relaxed text-ink/90 ${!expanded && long ? "line-clamp-4" : ""}`}>
+        {book.description || "No synopsis yet. Use 🌐 Fetch Book Info or the metadata editor to add one."}
       </p>
-      {long && <button onClick={() => setExpanded(!expanded)} className="mt-1 text-xs text-accent">{expanded ? "Show less" : "Read more"}</button>}
+      {long && <button onClick={() => setExpanded(!expanded)} className="mt-1 text-[11.5px] text-accent">{expanded ? "Show less" : "Show more"}</button>}
 
-      <div className="mt-5 border-t border-line pt-4">
-        <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-[13px] font-semibold uppercase tracking-[0.1em] text-ink-soft">Personal Review</h3>
-          {!editing && (
-            <button onClick={() => setEditing(true)} className="flex items-center gap-1.5 text-xs text-accent hover:underline">
-              <PenLine size={13} /> {book.review ? "Edit review" : "Write Review"}
-            </button>
-          )}
-        </div>
-        {editing ? (
-          <div>
-            <textarea
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              rows={5}
-              placeholder="What did you think?"
-              className="w-full resize-y rounded-xl border border-line bg-black/25 p-3 font-serif text-[15px] leading-relaxed outline-none focus:border-[color-mix(in_srgb,var(--theme-accent)_50%,transparent)]"
-            />
-            <div className="mt-2 flex justify-end gap-2">
-              <button onClick={() => { setEditing(false); setDraft(book.review ?? ""); }} className="btn-ghost rounded-lg px-3 py-1.5 text-xs">Cancel</button>
-              <button onClick={() => { onSave(draft.trim() || null); setEditing(false); }} className="btn-accent rounded-lg px-3 py-1.5 text-xs font-semibold">Save review</button>
-            </div>
+      <div className="my-3 border-t border-white/[0.08]" />
+      <CardTitle action={!editing && (
+        <button onClick={() => setEditing(true)} className="flex items-center gap-1 rounded-md p-1 text-[11.5px] text-accent hover:bg-white/5" aria-label={book.review ? "Edit review" : "Write review"} title={book.review ? "Edit review" : "Write review"}>
+          <PenLine size={13} />
+        </button>
+      )}>Personal Review</CardTitle>
+      {editing ? (
+        <div>
+          <textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} placeholder="What did you think?"
+            className="w-full resize-y rounded-lg border border-line bg-black/25 p-2.5 text-sm leading-relaxed outline-none focus:border-[color-mix(in_srgb,var(--theme-accent)_50%,transparent)]" />
+          <div className="mt-1.5 flex justify-end gap-2">
+            <button onClick={() => { setEditing(false); setDraft(book.review ?? ""); }} className="btn-ghost rounded-lg px-3 py-1 text-xs">Cancel</button>
+            <button onClick={() => { onSave(draft.trim() || null); setEditing(false); }} className="btn-accent rounded-lg px-3 py-1 text-xs font-semibold">Save</button>
           </div>
-        ) : book.review ? (
-          <p className="whitespace-pre-wrap font-serif text-[15px] italic leading-relaxed text-ink-soft">{book.review}</p>
-        ) : (
-          <p className="text-sm text-ink-faint">You haven’t reviewed this yet.</p>
-        )}
-      </div>
+        </div>
+      ) : book.review ? (
+        <p className="line-clamp-4 whitespace-pre-wrap font-serif text-[14px] italic leading-relaxed text-ink-soft">{book.review}</p>
+      ) : (
+        <p className="text-[13px] text-ink-faint">You haven’t reviewed this yet.</p>
+      )}
     </Card>
   );
+}
+
+function sessionWhen(ms: number): string {
+  const d = new Date(ms);
+  const today = dayKey(new Date());
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  const day = dayKey(d) === today ? "Today" : dayKey(d) === dayKey(y) ? "Yesterday" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `${day}, ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 function AnalyticsCard({ book, sessions }: { book: Detail; sessions: Session[] }) {
@@ -412,49 +499,46 @@ function AnalyticsCard({ book, sessions }: { book: Detail; sessions: Session[] }
     });
   }, [sessions]);
   const max = Math.max(1, ...days);
-  const W = 300, H = 48;
-  const pts = days.map((v, i) => `${(i / 29) * W},${H - (v / max) * (H - 4) - 2}`).join(" ");
+  const W = 300, H = 64;
+  const pts = days.map((v, i) => `${(i / 29) * W},${H - (v / max) * (H - 6) - 3}`).join(" ");
+  const gain = (s: Session) => {
+    const d = Math.max(0, s.endProgress - s.startProgress);
+    if (book.pageCount) return `+${Math.round(d * book.pageCount)} pages`;
+    return `+${Math.round(d * 100)}%`;
+  };
   return (
-    <Card className="p-6">
-      <h3 className="mb-4 text-[13px] font-semibold uppercase tracking-[0.1em] text-ink-soft">Your Reading Analytics</h3>
-      <div className="grid grid-cols-4 gap-3">
-        <Stat icon={<Activity size={14} />} label="Total Sessions" value={String(sessions.length)} />
-        <Stat icon={<Clock size={14} />} label="Total Time" value={fmtDuration(total, true)} />
-        <Stat icon={<Timer size={14} />} label="Avg Session" value={fmtDuration(avg, true)} />
-        <Stat icon={<Percent size={14} />} label="Progress" value={pct(book.progress)} />
+    <Card className="rounded-xl p-4">
+      <CardTitle>Your Reading Analytics</CardTitle>
+      <div className="grid grid-cols-4 gap-2">
+        <Stat icon={<Activity size={12} />} label="Sessions" value={String(sessions.length)} />
+        <Stat icon={<Clock size={12} />} label="Total" value={fmtDuration(total, true)} />
+        <Stat icon={<Timer size={12} />} label="Avg" value={fmtDuration(avg, true)} />
+        <Stat icon={<Percent size={12} />} label="Progress" value={pct(book.progress)} />
       </div>
-      <div className="mt-5">
-        <div className="mb-1 text-[11px] text-ink-faint">Last 30 days</div>
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-12 w-full" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="spark" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="var(--theme-accent)" stopOpacity="0.35" />
-              <stop offset="100%" stopColor="var(--theme-accent)" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <polygon points={`0,${H} ${pts} ${W},${H}`} fill="url(#spark)" />
-          <motion.polyline points={pts} fill="none" stroke="var(--theme-accent)" strokeWidth="1.8" vectorEffect="non-scaling-stroke"
-            initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }} />
-        </svg>
-      </div>
-      {sessions.length > 0 && (
-        <div className="mt-4 space-y-2.5">
-          <div className="text-[11px] text-ink-faint">Recent sessions</div>
-          {sessions.slice(0, 5).map((s, i) => (
-            <div key={s.id} className="flex items-center gap-3 text-[12px]">
-              <span className="w-24 shrink-0 text-ink-faint">{relTime(s.started)}</span>
-              <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
-                <motion.div
-                  className="absolute h-full rounded-full bg-accent"
-                  initial={{ width: 0 }}
-                  animate={{ left: `${s.startProgress * 100}%`, width: `${Math.max(0.8, (s.endProgress - s.startProgress) * 100)}%` }}
-                  transition={{ duration: 0.8, delay: i * 0.06 }}
-                />
+      {sessions.length > 0 ? (
+        <>
+          <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 h-16 w-full" preserveAspectRatio="none" aria-label="Reading time, last 30 days">
+            <defs>
+              <linearGradient id="spark" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="var(--theme-accent)" stopOpacity="0.4" />
+                <stop offset="100%" stopColor="var(--theme-accent)" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <polygon points={`0,${H} ${pts} ${W},${H}`} fill="url(#spark)" />
+            <motion.polyline points={pts} fill="none" stroke="var(--theme-accent)" strokeWidth="1.8" vectorEffect="non-scaling-stroke"
+              initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }} />
+          </svg>
+          <div className="mt-2 space-y-1">
+            {sessions.slice(0, 3).map((s) => (
+              <div key={s.id} className="flex items-center justify-between gap-3 text-[12px]">
+                <span className="truncate text-ink-soft">{sessionWhen(s.started)} <span className="text-ink-faint">— {fmtDuration(s.seconds, true)}</span></span>
+                <span className="shrink-0 tabular-nums text-accent">{gain(s)}</span>
               </div>
-              <span className="w-14 shrink-0 text-right tabular-nums text-ink-soft">{fmtDuration(s.seconds, true)}</span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="mt-3 text-[13px] text-ink-faint">Your sessions and a 30-day activity line appear here once you start reading.</p>
       )}
     </Card>
   );
@@ -462,9 +546,9 @@ function AnalyticsCard({ book, sessions }: { book: Detail; sessions: Session[] }
 
 function Stat({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-line bg-white/[0.02] p-3">
-      <div className="flex items-center gap-1.5 text-[11px] text-ink-faint"><span className="text-accent">{icon}</span>{label}</div>
-      <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
+    <div className="min-w-0 rounded-lg border border-line bg-white/[0.02] px-2.5 py-2">
+      <div className="flex items-center gap-1 truncate text-[10.5px] text-ink-faint"><span className="text-accent">{icon}</span>{label}</div>
+      <div className="mt-0.5 truncate text-[15px] font-semibold tabular-nums">{value}</div>
     </div>
   );
 }
