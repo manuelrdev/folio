@@ -30,6 +30,53 @@ export function ComicReader({ open, onClose }: { open: OpenReader; onClose: () =
   const [error, setError] = useState<string | null>(null);
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const strip = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef({ zoom: 1, pan: { x: 0, y: 0 } });
+  zoomRef.current = { zoom, pan };
+  const [zoomFlash, setZoomFlash] = useState(0);
+
+  // Ctrl/Cmd + wheel (and trackpad pinch) zoom, keeping the point under the cursor fixed
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const { zoom: z0, pan: p0 } = zoomRef.current;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      const z1 = Math.min(4, Math.max(1, z0 * Math.exp(-dy * 0.0025)));
+      const box = el.getBoundingClientRect();
+      const mx = e.clientX - (box.left + box.width / 2);
+      const my = e.clientY - (box.top + box.height / 2);
+      const k = z1 / z0;
+      const pan = z1 <= 1.001 ? { x: 0, y: 0 } : { x: mx - k * (mx - p0.x), y: my - k * (my - p0.y) };
+      zoomRef.current = { zoom: z1, pan };
+      setZoom(z1);
+      setPan(pan);
+      setZoomFlash(Date.now());
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [count, mode]);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "0") {
+        e.preventDefault();
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  const [showPill, setShowPill] = useState(false);
+  useEffect(() => {
+    if (!zoomFlash) return;
+    setShowPill(true);
+    const t = setTimeout(() => setShowPill(false), 1800);
+    return () => clearTimeout(t);
+  }, [zoomFlash]);
   const progressRef = useRef(open.progress);
 
   useReadingSession(open.bookId, open.fileId, () => progressRef.current);
@@ -184,7 +231,7 @@ export function ComicReader({ open, onClose }: { open: OpenReader; onClose: () =
       {!count && !error && <div className="absolute inset-0 flex items-center justify-center"><Loader2 className="animate-spin opacity-60" /></div>}
 
       {count > 0 && mode === "webtoon" && (
-        <div ref={strip} className="absolute inset-0 overflow-y-auto pt-12">
+        <div ref={strip} className="absolute inset-0 overflow-y-auto">
           <div className={`mx-auto flex flex-col items-center ${fit === "width" ? "w-full" : "w-[min(100%,860px)]"}`}>
             {Array.from({ length: count }, (_, i) => (
               <img key={i} data-page={i} src={pageSrc(open.fileId, i)} loading="lazy" decoding="async" alt={`Page ${i + 1}`}
@@ -196,13 +243,8 @@ export function ComicReader({ open, onClose }: { open: OpenReader; onClose: () =
 
       {count > 0 && mode !== "webtoon" && (
         <div
-          className={`absolute inset-0 flex items-center justify-center pt-12 ${fit === "height" ? "overflow-hidden" : "overflow-auto"} ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : ""}`}
-          onWheel={(e) => {
-            if (e.ctrlKey || e.metaKey) {
-              e.preventDefault();
-              setZoom((z) => Math.min(5, Math.max(1, z * (e.deltaY < 0 ? 1.1 : 0.9))));
-            }
-          }}
+          ref={stage}
+          className={`absolute inset-0 flex items-center justify-center py-1.5 ${fit === "height" ? "overflow-hidden" : "overflow-auto"} ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : ""}`}
           onPointerDown={(e) => {
             if (zoom > 1) drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
           }}
@@ -220,13 +262,20 @@ export function ComicReader({ open, onClose }: { open: OpenReader; onClose: () =
         >
           <div
             className={`flex h-full w-full justify-center ${fit === "height" ? "items-center" : "items-start"}`}
-            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transition: drag.current ? "none" : "transform 160ms ease-out" }}
+            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transition: drag.current || showPill ? "none" : "transform 160ms ease-out", willChange: zoom > 1 ? "transform" : undefined }}
           >
             {ordered.map((n) => (
               <img key={n} src={pageSrc(open.fileId, n)} alt={`Page ${n + 1}`} draggable={false} decoding="async"
                 className="select-none shadow-2xl" style={imgStyle(ordered.length)} />
             ))}
           </div>
+        </div>
+      )}
+      {showPill && zoom > 1.01 && mode !== "webtoon" && (
+        <div className="absolute bottom-12 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 px-3.5 py-1.5 text-xs text-white shadow-lg backdrop-blur">
+          <span className="tabular-nums">{Math.round(zoom * 100)}%</span>
+          <span className="opacity-40">·</span>
+          <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} className="font-medium text-[var(--theme-accent)] hover:underline">Reset</button>
         </div>
       )}
     </ReaderChrome>

@@ -1,3 +1,6 @@
+import { queueMissingPdfCovers } from "./lib/pdfCovers";
+import { useEnrich } from "./store/enrich";
+import type { Book } from "./lib/types";
 import { titlebarProps } from "./lib/windowDrag";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
@@ -63,6 +66,13 @@ export default function App() {
     if (!isTauri) import("./lib/previewRoute").then((m) => setTimeout(m.applyPreviewRoute, 300));
   }, []);
 
+  // render page-1 covers for PDFs that have none, in the background
+  const books = useLibrary((s) => s.books);
+  useEffect(() => {
+    const t = setTimeout(() => queueMissingPdfCovers(books), 1500);
+    return () => clearTimeout(t);
+  }, [books]);
+
   // optional automatic update check on startup
   useEffect(() => {
     if (!settingsLoaded || !useSettings.getState().autoUpdate) return;
@@ -90,6 +100,10 @@ export default function App() {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         const win = getCurrentWindow();
         cleanups.push(await listen("library-changed", () => scheduleLibraryRefresh()));
+        // one book finished enriching (cover / metadata): update it in place, live
+        cleanups.push(await listen<Book>("book:updated", (e) => useLibrary.getState().upsertBook(e.payload)));
+        cleanups.push(await listen<{ done: number; total: number; current: string | null }>("enrich-progress", (e) =>
+          useEnrich.getState().setMeta(e.payload.total && e.payload.current ? e.payload : { done: 0, total: 0, current: null })));
         cleanups.push(await listen<ScanProgress>("scan-progress", (e) => {
           useLibrary.setState({ scan: e.payload });
           if (!e.payload.running) {

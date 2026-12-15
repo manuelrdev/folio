@@ -12,17 +12,20 @@ interface Props {
 
 export function Cover({ book, size = "sm", className = "", rounded = "rounded-lg" }: Props) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState<string | null>(null);
   const src = size === "lg" ? book.cover640 ?? book.cover320 : book.cover320;
   if (src && !failed) {
     return (
       <img
+        key={src}
         src={fileSrc(src)}
+        onLoad={() => setLoaded(src)}
         alt={book.title}
         loading="lazy"
         decoding="async"
         draggable={false}
         onError={() => setFailed(true)}
-        className={`aspect-[2/3] w-full object-cover ${rounded} ${className}`}
+        className={`aspect-[2/3] w-full object-cover transition-opacity duration-500 ${loaded === src ? "opacity-100" : "opacity-0"} ${rounded} ${className}`}
         style={{ backgroundColor: book.palette?.darkMuted ?? "#111720" }}
       />
     );

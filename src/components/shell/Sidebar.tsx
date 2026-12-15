@@ -14,6 +14,7 @@ import { useSettings, type BackdropPreset } from "../../store/settings";
 import { useUpdater } from "../../store/updater";
 import { Icon } from "../common/Icon";
 import { useUI } from "../../store/ui";
+import { useEnrich } from "../../store/enrich";
 
 function same(a: Route, b: Route) {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -216,6 +217,7 @@ export function Sidebar() {
         </div>
       )}
 
+      <EnrichPill collapsed={collapsed} />
       {/* footer utility bar */}
       <div className={`relative flex shrink-0 items-center gap-1 border-t border-line px-3 py-2.5 ${collapsed ? "flex-col" : ""}`}>
         <FooterBtn label="Backdrop" onClick={() => setPopover(popover === "backdrop" ? null : "backdrop")}><ImageIcon size={16} /></FooterBtn>
@@ -281,5 +283,30 @@ function PopItem({ children, active, onClick }: { children: ReactNode; active: b
       {children}
       {active && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
     </button>
+  );
+}
+
+/** "Enriching library 4 / 15…" while covers / metadata are being fetched in the background. */
+function EnrichPill({ collapsed }: { collapsed: boolean }) {
+  const meta = useEnrich((s) => s.meta);
+  const covers = useEnrich((s) => s.covers);
+  const total = meta.total + covers.total;
+  const done = Math.min(total, meta.done + covers.done);
+  const label = `Enriching library ${Math.min(done + 1, total)} / ${total}…`;
+  return (
+    <AnimatePresence>
+      {total > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 6 }}
+          title={meta.current ? `${label} ${meta.current}` : label}
+          className={`mx-3 mb-2 flex items-center gap-2 rounded-full border border-line bg-white/[0.04] px-3 py-1.5 text-[11.5px] text-ink-soft ${collapsed ? "justify-center px-0" : ""}`}
+        >
+          <RefreshCw size={12} className="shrink-0 animate-spin text-accent" />
+          {!collapsed && <span className="truncate tabular-nums">{label}</span>}
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

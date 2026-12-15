@@ -6,7 +6,8 @@ import {
   BookOpen, ChevronLeft, ChevronRight, Highlighter, List, Loader2, Maximize, Moon, MoveHorizontal, RectangleVertical,
   Rows3, StickyNote, Sun, ZoomIn, ZoomOut,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useReadingSession } from "../hooks/useReadingSession";
 import { api } from "../lib/api";
 import { decodePdfAnchor, encodePdfAnchor, hlColor, mergeLineRects, type PdfAnchor } from "../lib/highlights";
@@ -31,7 +32,10 @@ interface Size { w: number; h: number }
 const GAP = 16; // between pages in scroll mode
 const SPREAD_GAP = 6; // gutter between the two pages of a spread
 const PAD_X = 48;
-const PAD_Y = 28;
+const PAD_Y = 12;
+/** Ctrl/Cmd + wheel zoom range, relative to the auto-fit scale */
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 4;
 
 /** Pages shown together in two-page mode. With a separate cover: [1], [2,3], [4,5]… */
 function spreadOf(n: number, total: number, coverAlone: boolean): number[] {
@@ -145,11 +149,11 @@ export function PdfReader({ open, onClose }: { open: OpenReader; onClose: () => 
   }, [page, mode, coverAlone, numPages, ensureSizes]);
 
   // ------------------------------------------------------------ scale
-  const scale = useMemo(() => {
+  const fitScaleFor = useCallback((f: "page" | "width") => {
     if (!base) return 1;
     const availW = Math.max(200, vp.w - PAD_X);
     const availH = Math.max(200, vp.h - PAD_Y);
-    if (typeof fit === "number") return fit;
+    const fit = f;
     if (mode === "spread") {
       const a = sizeOf(spread[0]);
       // a lone page (cover / last page) keeps the size it would have in a pair
@@ -162,7 +166,10 @@ export function PdfReader({ open, onClose }: { open: OpenReader; onClose: () => 
     const byW = Math.min(vp.w - PAD_X, 1400) / s.w;
     const byH = availH / s.h;
     return fit === "width" ? byW : Math.min(byW, byH);
-  }, [base, vp, fit, mode, spread, page, sizeOf]);
+  }, [base, vp, mode, spread, page, sizeOf]);
+  /** the "auto-fit" scale Ctrl/Cmd+0 returns to */
+  const autoScale = fitScaleFor(mode === "scroll" ? "width" : "page");
+  const scale = typeof fit === "number" ? fit : fitScaleFor(fit);
 
   const pageH = base ? base.h * scale : 0;
 
@@ -213,11 +220,17 @@ export function PdfReader({ open, onClose }: { open: OpenReader; onClose: () => 
 
   // initial position / focus a highlight / keep page when switching mode or zoom
   const didInit = useRef(false);
+  /** set by the zoom layout effect so this effect leaves the anchored scroll alone */
+  const zoomAnchoredRecently = useRef(false);
   useEffect(() => {
     if (!doc || !base) return;
     const focus = !didInit.current ? open.focusHighlight : undefined;
     didInit.current = true;
     const anchor = focus ? decodePdfAnchor(focus.location) : null;
+    if (!anchor && zoomAnchoredRecently.current) {
+      zoomAnchoredRecently.current = false; // zoom keeps its own scroll position
+      return;
+    }
     requestAnimationFrame(() => {
       if (anchor) {
         goTo(anchor.p, { smooth: false, y: anchor.r[0]?.[1] });
@@ -249,7 +262,7 @@ export function PdfReader({ open, onClose }: { open: OpenReader; onClose: () => 
     if (!el || mode === "scroll") return;
     let last = 0;
     const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey) return;
+      if (e.ctrlKey || e.metaKey) return;
       const canScroll = el.scrollHeight > el.clientHeight + 2;
       const atTop = el.scrollTop <= 0;
       const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
@@ -262,15 +275,166 @@ export function PdfReader({ open, onClose }: { open: OpenReader; onClose: () => 
     return () => el.removeEventListener("wheel", onWheel);
   }, [mode, step]);
 
-  const zoomBy = useCallback((f: number) => setView({ fit: Math.min(5, Math.max(0.25, +(scale * f).toFixed(3))) }), [scale, setView]);
+  const clampScale = useCallback((s: number) => Math.min(autoScale * MAX_ZOOM, Math.max(autoScale * MIN_ZOOM, s)), [autoScale]);
+  const zoomBy = useCallback((f: number) => setView({ fit: +clampScale(scale * f).toFixed(4) }), [scale, setView, clampScale]);
+  const resetZoom = useCallback(() => setView({ fit: mode === "scroll" ? "width" : "page" }), [setView, mode]);
+
+  // ------------------------------------------------------------ Ctrl/Cmd + wheel (and pinch) zoom at the cursor
+  const pagesRef = useRef<HTMLDivElement>(null);
+  /** live gesture: CSS-scaled preview, committed to a real re-render after 150 ms idle */
+  const gesture = useRef<{ live: number; px: number; py: number; cx: number; cy: number; page?: ReturnType<typeof pageAt>; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  /** set when a committed zoom must keep a point under the cursor (consumed after layout) */
+  const anchored = useRef<{ px: number; py: number; cx: number; cy: number; ratio: number; page?: { n: string; fx: number; fy: number } } | null>(null);
+  /** the page under a screen point, as fractions of that page (gaps between pages don't scale) */
+  const pageAt = (x: number, y: number) => {
+    const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>("[data-page]");
+    if (!el) return undefined;
+    const b = el.getBoundingClientRect();
+    return { n: el.dataset.page!, fx: (x - b.left) / b.width, fy: (y - b.top) / b.height };
+  };
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault(); // no WebView page zoom
+      const pages = pagesRef.current;
+      if (!pages) return;
+      let g = gesture.current;
+      if (!g) {
+        const box = pages.getBoundingClientRect();
+        g = gesture.current = { live: 1, px: e.clientX - box.left, py: e.clientY - box.top, cx: e.clientX, cy: e.clientY, page: pageAt(e.clientX, e.clientY) };
+        pages.style.transformOrigin = `${g.px}px ${g.py}px`;
+        pages.style.willChange = "transform";
+      }
+      // line/page delta modes (mouse wheels on Windows) → pixels
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      const target = clampScale(scaleRef.current * g.live * Math.exp(-dy * 0.0025));
+      g.live = target / scaleRef.current;
+      pages.style.transform = `scale(${g.live})`;
+      setZoomFlash(Date.now());
+      if (g.timer) clearTimeout(g.timer);
+      g.timer = setTimeout(() => {
+        const done = gesture.current;
+        gesture.current = null;
+        if (!done || Math.abs(done.live - 1) < 0.002) {
+          pages.style.transform = "";
+          pages.style.willChange = "";
+          return;
+        }
+        anchored.current = { px: done.px, py: done.py, cx: done.cx, cy: done.cy, ratio: done.live, page: done.page };
+        setView({ fit: +(scaleRef.current * done.live).toFixed(4) });
+      }, 150);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [clampScale, setView, doc]);
+
+  // after the crisp re-render: drop the preview transform, then scroll so the
+  // point that was under the cursor is under it again
+  useLayoutEffect(() => {
+    const a = anchored.current;
+    const pages = pagesRef.current;
+    const el = scroller.current;
+    if (pages) {
+      pages.style.transform = "";
+      pages.style.willChange = "";
+    }
+    if (!a || !pages || !el) return;
+    anchored.current = null;
+    zoomAnchoredRecently.current = true;
+    const target = a.page && pages.querySelector<HTMLElement>(`[data-page="${a.page.n}"]`);
+    if (target && a.page) {
+      const b = target.getBoundingClientRect();
+      el.scrollLeft += b.left + a.page.fx * b.width - a.cx;
+      el.scrollTop += b.top + a.page.fy * b.height - a.cy;
+    } else {
+      const box = pages.getBoundingClientRect();
+      el.scrollLeft += box.left + a.px * a.ratio - a.cx;
+      el.scrollTop += box.top + a.py * a.ratio - a.cy;
+    }
+  }, [scale]);
+
+  // keyboard / button zoom anchors at the viewport centre
+  const zoomAtCentre = useCallback((f: number) => {
+    const el = scroller.current, pages = pagesRef.current;
+    if (el && pages) {
+      const v = el.getBoundingClientRect(), box = pages.getBoundingClientRect();
+      const cx = v.left + v.width / 2, cy = v.top + v.height / 2;
+      const next = clampScale(scale * f);
+      anchored.current = { px: cx - box.left, py: cy - box.top, cx, cy, ratio: next / scale, page: pageAt(cx, cy) };
+    }
+    setZoomFlash(Date.now());
+    zoomBy(f);
+  }, [scale, clampScale, zoomBy]);
+
+  // ------------------------------------------------------------ pan: middle-click drag or Space + drag
+  const space = useRef(false);
+  const [panning, setPanning] = useState(false);
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !(e.target as HTMLElement)?.closest?.("input, textarea")) {
+        const el = scroller.current;
+        if (el && (el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2)) {
+          e.preventDefault();
+          space.current = true;
+          setPanning(true);
+        }
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        space.current = false;
+        setPanning(false);
+      }
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, []);
+  const onPanStart = (e: React.MouseEvent) => {
+    if (!(e.button === 1 || (e.button === 0 && space.current))) return;
+    const el = scroller.current;
+    if (!el) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY, sl = el.scrollLeft, st = el.scrollTop;
+    setPanning(true);
+    const move = (m: MouseEvent) => {
+      el.scrollLeft = sl - (m.clientX - sx);
+      el.scrollTop = st - (m.clientY - sy);
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      setPanning(space.current);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
+
+  // "145% · Reset" pill, shown briefly after zooming
+  const [zoomFlash, setZoomFlash] = useState(0);
+  const [showPill, setShowPill] = useState(false);
+  useEffect(() => {
+    if (!zoomFlash) return;
+    setShowPill(true);
+    const t = setTimeout(() => setShowPill(false), 1800);
+    return () => clearTimeout(t);
+  }, [zoomFlash]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.("input, textarea")) return;
       if (e.key === "Escape") { if (popover) setPopover(null); else onClose(); }
-      else if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomBy(1.15); }
-      else if ((e.metaKey || e.ctrlKey) && e.key === "-") { e.preventDefault(); zoomBy(1 / 1.15); }
-      else if ((e.metaKey || e.ctrlKey) && e.key === "0") { e.preventDefault(); setView({ fit: mode === "scroll" ? "width" : "page" }); }
+      else if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomAtCentre(1.15); }
+      else if ((e.metaKey || e.ctrlKey) && e.key === "-") { e.preventDefault(); zoomAtCentre(1 / 1.15); }
+      else if ((e.metaKey || e.ctrlKey) && e.key === "0") { e.preventDefault(); resetZoom(); }
       else if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); step(1); }
       else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); step(-1); }
       else if (e.key === "Home") goTo(1);
@@ -278,7 +442,7 @@ export function PdfReader({ open, onClose }: { open: OpenReader; onClose: () => 
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [zoomBy, step, goTo, numPages, onClose, popover, setView, mode]);
+  }, [zoomAtCentre, resetZoom, step, goTo, numPages, onClose, popover]);
 
   const goDest = async (dest: unknown) => {
     if (!doc) return;
@@ -422,22 +586,22 @@ export function PdfReader({ open, onClose }: { open: OpenReader; onClose: () => 
           <span className="mx-1 h-5 w-px bg-white/15" />
           <ToolBtn label="Fit width" onClick={() => setView({ fit: "width" })} active={fit === "width"}><MoveHorizontal size={17} /></ToolBtn>
           <ToolBtn label="Fit page" onClick={() => setView({ fit: "page" })} active={fit === "page"}><Maximize size={16} /></ToolBtn>
-          <ToolBtn label="Zoom out" onClick={() => zoomBy(1 / 1.15)}><ZoomOut size={17} /></ToolBtn>
+          <ToolBtn label="Zoom out" onClick={() => zoomAtCentre(1 / 1.15)}><ZoomOut size={17} /></ToolBtn>
           <span className="w-11 text-center text-xs tabular-nums opacity-70">{Math.round(scale * 100)}%</span>
-          <ToolBtn label="Zoom in" onClick={() => zoomBy(1.15)}><ZoomIn size={17} /></ToolBtn>
+          <ToolBtn label="Zoom in" onClick={() => zoomAtCentre(1.15)}><ZoomIn size={17} /></ToolBtn>
           <ToolBtn label={invert ? "Light pages" : "Dark mode (invert)"} onClick={() => setSetting("pdfInvert", !invert)} active={invert}>{invert ? <Sun size={17} /> : <Moon size={17} />}</ToolBtn>
         </>
       }
       bottomLeft={doc ? shownLabel : " "}
       bottomRight={doc ? `${Math.round(((page - 1) / Math.max(1, numPages - 1)) * 100)}%` : ""}
     >
-      <div ref={viewport} className="group absolute inset-x-0 bottom-0 top-12" onMouseUp={onMouseUp}>
+      <div ref={viewport} className="group absolute inset-0" onMouseUp={onMouseUp}>
         {error && <div className="p-10 text-center text-sm opacity-70">Couldn’t open this PDF: {error}</div>}
         {!doc && !error && <div className="flex h-full items-center justify-center"><Loader2 className="animate-spin opacity-60" /></div>}
 
-        <div ref={scroller} className="absolute inset-0 overflow-auto">
+        <div ref={scroller} onMouseDown={onPanStart} className={`absolute inset-0 overflow-auto ${panning ? "cursor-grab select-none active:cursor-grabbing" : ""}`}>
           {doc && base && mode === "scroll" && (
-            <div className="relative mx-auto my-3" style={{ width: base.w * scale, height: numPages * (pageH + GAP) }}>
+            <div ref={pagesRef} className="relative mx-auto my-1.5" style={{ width: base.w * scale, height: numPages * (pageH + GAP) }}>
               {Array.from({ length: numPages }, (_, i) => i + 1)
                 .filter((n) => Math.abs(n - page) <= 3)
                 .map((n) => (
@@ -449,13 +613,24 @@ export function PdfReader({ open, onClose }: { open: OpenReader; onClose: () => 
           )}
           {doc && base && mode !== "scroll" && (
             <div className="flex min-h-full min-w-full items-center justify-center" style={{ padding: `${PAD_Y / 2}px ${PAD_X / 2}px`, width: "max-content" }}>
-              <div className="flex items-start" style={{ gap: SPREAD_GAP }}>
+              <div ref={pagesRef} className="flex items-start" style={{ gap: SPREAD_GAP }}>
                 {spread.map((n) => <PdfPage key={n} {...pageProps(n)} />)}
               </div>
             </div>
           )}
         </div>
 
+        <AnimatePresence>
+          {doc && showPill && Math.abs(scale / autoScale - 1) > 0.01 && (
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}
+              className="absolute bottom-12 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 px-3.5 py-1.5 text-xs text-white shadow-lg backdrop-blur"
+              onMouseEnter={() => setZoomFlash(Date.now())}>
+              <span className="tabular-nums">{Math.round((scale / autoScale) * 100)}%</span>
+              <span className="opacity-40">·</span>
+              <button onClick={resetZoom} className="font-medium text-[var(--theme-accent)] hover:underline">Reset</button>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {doc && mode !== "scroll" && (
           <>
             <button onClick={() => step(-1)} disabled={spread[0] <= 1} aria-label="Previous page"

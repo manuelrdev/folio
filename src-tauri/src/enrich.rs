@@ -15,7 +15,8 @@ use rusqlite::params;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar};
+use parking_lot::Condvar;
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
@@ -56,9 +57,14 @@ pub struct Enricher {
     covers: CoverCache,
     pub dir: PathBuf,
     queue: Mutex<VecDeque<(i64, Mode)>>,
-    batch: Mutex<(usize, usize)>, // (done, total)
-    signal: (std::sync::Mutex<bool>, Condvar),
+    ready: Condvar,
+    batch: Mutex<(usize, usize, usize)>, // (done, total, in flight)
+    /// one catalogue lookup at a time, spaced out, shared by both workers
+    online_gate: Mutex<()>,
 }
+
+/// Concurrent enrichment jobs (disk parsing + covers); network calls are serialised.
+pub const WORKERS: usize = 2;
 
 /// Snapshot of the columns enrichment reads and compares.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -96,12 +102,15 @@ impl Enricher {
             covers,
             dir,
             queue: Mutex::new(VecDeque::new()),
-            batch: Mutex::new((0, 0)),
-            signal: (std::sync::Mutex::new(false), Condvar::new()),
+            ready: Condvar::new(),
+            batch: Mutex::new((0, 0, 0)),
+            online_gate: Mutex::new(()),
         });
-        let worker = me.clone();
-        if let Err(e) = std::thread::Builder::new().name("folio-enrich".into()).spawn(move || worker.run()) {
-            log::error!("cannot start metadata worker: {e}");
+        for i in 0..WORKERS {
+            let worker = me.clone();
+            if let Err(e) = std::thread::Builder::new().name(format!("folio-enrich-{i}")).spawn(move || worker.run()) {
+                log::error!("cannot start metadata worker {i}: {e}");
+            }
         }
         me
     }
@@ -130,9 +139,8 @@ impl Enricher {
         drop(q);
         if added > 0 {
             self.batch.lock().1 += added;
-            let (m, c) = &self.signal;
-            *m.lock().unwrap_or_else(|e| e.into_inner()) = true;
-            c.notify_one();
+            self.ready.notify_all();
+            self.emit_progress(None);
         }
         added
     }
@@ -174,7 +182,7 @@ impl Enricher {
     }
 
     fn emit_progress(&self, current: Option<String>) {
-        let (done, total) = *self.batch.lock();
+        let (done, total, _) = *self.batch.lock();
         if let Err(e) = self.app.emit("enrich-progress", Progress { done, total, current }) {
             log::warn!("emit enrich-progress: {e}");
         }
@@ -182,38 +190,32 @@ impl Enricher {
 
     fn run(self: Arc<Self>) {
         loop {
-            let next = self.queue.lock().pop_front();
-            match next {
-                Some((id, mode)) => {
-                    self.emit_progress(self.title_of(id));
-                    let online = mode == Mode::User || self.auto_enabled();
-                    match self.enrich(id, mode, online) {
-                        Ok(r) => log::info!("book {id}: updated {:?} from {:?}", r.updated, r.sources),
-                        Err(e) => log::warn!("book {id}: metadata failed: {e}"),
-                    }
-                    let _ = self.app.emit("library-changed", ());
-                    {
-                        let mut b = self.batch.lock();
-                        b.0 += 1;
-                    }
-                    let empty = self.queue.lock().is_empty();
-                    if empty {
-                        self.emit_progress(None);
-                        *self.batch.lock() = (0, 0);
-                    }
-                    if online {
-                        // be polite to the free APIs
-                        std::thread::sleep(Duration::from_millis(1100));
-                    }
+            let (id, mode) = {
+                let mut q = self.queue.lock();
+                while q.is_empty() {
+                    self.ready.wait(&mut q);
                 }
-                None => {
-                    let (m, c) = &self.signal;
-                    let mut ready = m.lock().unwrap_or_else(|e| e.into_inner());
-                    while !*ready {
-                        ready = c.wait(ready).unwrap_or_else(|e| e.into_inner());
-                    }
-                    *ready = false;
-                }
+                q.pop_front().expect("non-empty queue")
+            };
+            self.batch.lock().2 += 1; // never hold queue + batch locks together
+            self.emit_progress(self.title_of(id));
+            let online = mode == Mode::User || self.auto_enabled();
+            match self.enrich(id, mode, online) {
+                Ok(r) => log::info!("book {id}: updated {:?} from {:?}", r.updated, r.sources),
+                Err(e) => log::warn!("book {id}: metadata failed: {e}"),
+            }
+            crate::commands::emit_book_updated(&self.app, &self.db, &self.covers, id);
+            let queue_empty = self.queue.lock().is_empty();
+            let finished = {
+                let mut b = self.batch.lock();
+                b.0 += 1;
+                b.2 = b.2.saturating_sub(1);
+                b.2 == 0 && queue_empty
+            };
+            if finished {
+                self.emit_progress(None);
+                *self.batch.lock() = (0, 0, 0);
+                let _ = self.app.emit("library-changed", ());
             }
         }
     }
@@ -284,7 +286,13 @@ impl Enricher {
             report.log.push(format!("local: {e}"));
         }
         if online {
-            self.lookup_and_apply(id, mode, &mut report)?;
+            let _gate = self.online_gate.lock();
+            let res = self.lookup_and_apply(id, mode, &mut report);
+            // be polite to the free catalogues (gate is held, so this spaces both workers)
+            std::thread::sleep(Duration::from_millis(700));
+            res?;
+        } else if let Err(e) = self.db.conn.lock().execute("UPDATE books SET meta_fetched=0 WHERE id=?1 AND meta_fetched IS NULL", [id]) {
+            log::warn!("mark book {id} as parsed: {e}");
         }
         let after = self.row(id)?;
         report.updated = changed_fields(&before, &after);

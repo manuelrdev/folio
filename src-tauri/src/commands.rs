@@ -15,7 +15,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct BookSummary {
     pub id: i64,
@@ -92,7 +92,7 @@ fn split(s: Option<String>) -> Vec<String> {
         .collect()
 }
 
-fn summary_from_row(state: &AppState, r: &Row) -> rusqlite::Result<BookSummary> {
+fn summary_from_row(covers: &crate::covers::CoverCache, r: &Row) -> rusqlite::Result<BookSummary> {
     let id: i64 = r.get(0)?;
     let hash: Option<String> = r.get(13)?;
     let formats: Vec<String> = r
@@ -108,7 +108,7 @@ fn summary_from_row(state: &AppState, r: &Row) -> rusqlite::Result<BookSummary> 
     let palette: Option<String> = r.get(14)?;
     let cover = |tier: u32| {
         hash.as_ref()
-            .map(|h| state.covers.path(id, h, tier).to_string_lossy().to_string())
+            .map(|h| covers.path(id, h, tier).to_string_lossy().to_string())
     };
     Ok(BookSummary {
         id,
@@ -144,9 +144,25 @@ pub fn get_library(state: State<AppState>) -> CmdResult<Vec<BookSummary>> {
     let conn = state.db.conn.lock();
     let mut stmt = conn.prepare(SUMMARY_SQL).map_err(err)?;
     let rows = stmt
-        .query_map([], |r| summary_from_row(&state, r))
+        .query_map([], |r| summary_from_row(&state.covers, r))
         .map_err(err)?;
     Ok(rows.filter_map(|r| r.ok()).collect())
+}
+
+/// One library card, as `get_library` returns it (used for live `book:updated` events).
+pub fn book_summary(db: &crate::db::Db, covers: &crate::covers::CoverCache, id: i64) -> Option<BookSummary> {
+    let conn = db.conn.lock();
+    conn.query_row(&format!("{SUMMARY_SQL} WHERE b.id=?1"), [id], |r| summary_from_row(covers, r)).ok()
+}
+
+/// Tell the UI one book changed (cover / metadata), so grids update in place.
+pub fn emit_book_updated(app: &tauri::AppHandle, db: &crate::db::Db, covers: &crate::covers::CoverCache, id: i64) {
+    use tauri::Emitter;
+    if let Some(b) = book_summary(db, covers, id) {
+        if let Err(e) = app.emit("book:updated", b) {
+            log::warn!("emit book:updated: {e}");
+        }
+    }
 }
 
 #[tauri::command]
@@ -157,7 +173,7 @@ pub fn get_book(state: State<AppState>, id: i64) -> CmdResult<BookDetail> {
 pub fn book_detail(state: &AppState, id: i64) -> CmdResult<BookDetail> {
     let conn = state.db.conn.lock();
     let summary = conn
-        .query_row(&format!("{SUMMARY_SQL} WHERE b.id=?1"), [id], |r| summary_from_row(state, r))
+        .query_row(&format!("{SUMMARY_SQL} WHERE b.id=?1"), [id], |r| summary_from_row(&state.covers, r))
         .map_err(err)?;
     #[allow(clippy::type_complexity)]
     let (description, review, isbn, sync_id, meta_fetched, cover_source, meta_locked): (
@@ -793,7 +809,13 @@ pub fn set_setting(state: State<AppState>, key: String, value: Value) -> CmdResu
     if key == "library_folders" {
         return Err("use add_library_folder / remove_library_folder".into());
     }
-    state.db.set_setting(&key, &value.to_string()).map_err(err)
+    state.db.set_setting(&key, &value.to_string()).map_err(err)?;
+    if key == "autoFetchMetadata" && value == Value::Bool(true) {
+        // books parsed locally while auto-fetch was off (meta_fetched = 0) go online now
+        state.db.conn.lock().execute("UPDATE books SET meta_fetched=NULL WHERE meta_fetched=0", []).map_err(err)?;
+        state.enricher.enqueue_missing();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -878,6 +900,7 @@ pub async fn comic_info(state: State<'_, AppState>, file_id: i64) -> CmdResult<C
 /// Store a cover (e.g. the first PDF page rendered by the reader, or a user-picked image).
 #[tauri::command]
 pub async fn set_cover(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     book_id: i64,
     data_base64: Option<String>,
@@ -924,6 +947,8 @@ pub async fn set_cover(
         params![hash, serde_json::to_string(&pal).map_err(err)?, source.unwrap_or_else(|| "user".into()), book_id],
     )
     .map_err(err)?;
+    drop(conn);
+    emit_book_updated(&app, &state.db, &state.covers, book_id);
     Ok(())
 }
 

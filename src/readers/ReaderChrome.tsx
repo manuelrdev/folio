@@ -21,71 +21,119 @@ interface Props {
   aside?: ReactNode;
 }
 
-/** Full-screen reader frame with an auto-hiding top toolbar and a minimal bottom bar. */
+/** Edge zones (px) that reveal the floating bars. */
+const TOP_ZONE = 56;
+const BOTTOM_ZONE = 48;
+
+/**
+ * Full-screen reader frame. The page area always fills the whole window; the top
+ * toolbar and bottom status bar are translucent overlays that appear only when the
+ * pointer nears the top / bottom edge (or a panel pins them), so they never take
+ * height away from the book.
+ */
 export function ReaderChrome({ title, subtitle, onClose, tools, bottomLeft, bottomRight, bottomCenter, bg, fg, chrome, children, pinned, aside }: Props) {
-  const [visible, setVisible] = useState(true);
+  const [top, setTop] = useState(true);
+  const [bottom, setBottom] = useState(true);
+  const hovering = useRef<"top" | "bottom" | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const poke = useCallback(() => {
-    setVisible(true);
+
+  const hideSoon = useCallback((ms: number) => {
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setVisible(false), 2600);
+    timer.current = setTimeout(() => {
+      if (hovering.current !== "top") setTop(false);
+      if (hovering.current !== "bottom") setBottom(false);
+    }, ms);
   }, []);
+
+  // show both briefly on open so the controls are discoverable
   useEffect(() => {
-    poke();
+    hideSoon(2200);
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [poke]);
-  const show = visible || pinned || !!aside;
+  }, [hideSoon]);
+
+  const onMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const y = e.clientY - box.top;
+    if (y < TOP_ZONE) {
+      setTop(true);
+      if (timer.current) clearTimeout(timer.current);
+    } else if (y > box.height - BOTTOM_ZONE) {
+      setBottom(true);
+      if (timer.current) clearTimeout(timer.current);
+    } else if (top || bottom) {
+      hideSoon(700);
+    }
+  };
+
+  const showTop = top || !!pinned;
+  const ease = [0.22, 1, 0.36, 1] as const;
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col" style={{ background: bg, color: fg }} onMouseMove={poke}>
-      <AnimatePresence>
-        {show && (
-          <motion.div
-            initial={{ y: -56, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: -56, opacity: 0 }}
-            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            {...titlebarProps}
-            className={`absolute inset-x-0 top-0 z-20 flex h-12 items-center gap-3 border-b px-3 backdrop-blur-xl ${isMac ? "pl-[80px]" : ""}`}
-            style={{ background: chrome, borderColor: "rgba(127,127,127,0.18)" }}
-            onMouseEnter={() => timer.current && clearTimeout(timer.current)}
-          >
-            <button onClick={onClose} className="flex items-center gap-1 rounded-lg px-2 py-1 text-sm opacity-80 hover:bg-black/10 hover:opacity-100" aria-label="Close reader">
-              <ChevronLeft size={18} /> Library
-            </button>
-            <div className="min-w-0 flex-1 text-center">
-              <div className="truncate text-[13px] font-medium">{title}</div>
-              {subtitle && <div className="truncate text-[11px] opacity-60">{subtitle}</div>}
-            </div>
-            <div className="flex items-center gap-1">{tools}</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div className="flex min-h-0 flex-1">
-        <div className="relative min-h-0 min-w-0 flex-1">{children}</div>
-        <AnimatePresence initial={false}>
-          {aside && (
-            <motion.aside
-              key="aside"
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 340, opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className="relative shrink-0 overflow-hidden border-l pt-12"
-              style={{ borderColor: "rgba(127,127,127,0.18)", background: chrome }}
+    <div className="fixed inset-0 z-[60] flex" style={{ background: bg, color: fg }}>
+      <div className="relative min-h-0 min-w-0 flex-1" onMouseMove={onMove} onMouseLeave={() => hideSoon(400)}>
+        {children}
+        <AnimatePresence>
+          {showTop && (
+            <motion.div
+              key="top"
+              initial={{ y: -56, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -56, opacity: 0 }}
+              transition={{ duration: 0.22, ease }}
+              {...titlebarProps}
+              className={`absolute inset-x-0 top-0 z-30 flex h-12 items-center gap-3 border-b px-3 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.5)] backdrop-blur-xl ${isMac ? "pl-[80px]" : ""}`}
+              style={{ background: chrome, borderColor: "rgba(127,127,127,0.18)" }}
+              onMouseEnter={() => { hovering.current = "top"; if (timer.current) clearTimeout(timer.current); }}
+              onMouseLeave={() => { hovering.current = null; hideSoon(700); }}
             >
-              <div className="h-full w-[340px]">{aside}</div>
-            </motion.aside>
+              <button onClick={onClose} className="flex items-center gap-1 rounded-lg px-2 py-1 text-sm opacity-80 hover:bg-black/10 hover:opacity-100" aria-label="Close reader">
+                <ChevronLeft size={18} /> Library
+              </button>
+              <div className="min-w-0 flex-1 text-center">
+                <div className="truncate text-[13px] font-medium">{title}</div>
+                {subtitle && <div className="truncate text-[11px] opacity-60">{subtitle}</div>}
+              </div>
+              <div className="flex items-center gap-1">{tools}</div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {bottom && (
+            <motion.div
+              key="bottom"
+              initial={{ y: 32, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 32, opacity: 0 }}
+              transition={{ duration: 0.2, ease }}
+              className="absolute inset-x-0 bottom-0 z-30 flex h-8 items-center justify-between px-5 text-[11.5px] tabular-nums backdrop-blur-xl"
+              style={{ background: chrome }}
+              onMouseEnter={() => { hovering.current = "bottom"; if (timer.current) clearTimeout(timer.current); }}
+              onMouseLeave={() => { hovering.current = null; hideSoon(700); }}
+            >
+              <span className="opacity-75">{bottomLeft}</span>
+              <span className="truncate px-4 opacity-75">{bottomCenter}</span>
+              <span className="opacity-75">{bottomRight}</span>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>
-      <div className="flex h-8 shrink-0 items-center justify-between px-5 text-[11.5px] tabular-nums opacity-60">
-        <span>{bottomLeft}</span>
-        <span className="truncate px-4">{bottomCenter}</span>
-        <span>{bottomRight}</span>
-      </div>
+      <AnimatePresence initial={false}>
+        {aside && (
+          <motion.aside
+            key="aside"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 340, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.24, ease }}
+            className="relative shrink-0 overflow-hidden border-l"
+            style={{ borderColor: "rgba(127,127,127,0.18)", background: chrome }}
+          >
+            <div className={`h-full w-[340px] ${isMac ? "pt-7" : ""}`}>{aside}</div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

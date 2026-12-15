@@ -122,7 +122,7 @@ export function HtmlReader({ open, onClose }: { open: OpenReader; onClose: () =>
       bottomLeft={scrollMode ? " " : `Page ${page + 1} of ${pages}`}
       bottomRight={`${Math.round(pct * 100)}%`}
     >
-      <div className="absolute inset-0 flex pt-14">
+      <div className="absolute inset-0 flex pt-3">
         {!scrollMode && <button onClick={prev} className="z-10 flex w-14 shrink-0 items-center justify-center opacity-0 hover:opacity-60" aria-label="Previous page"><ChevronLeft size={28} /></button>}
         <div
           ref={viewport}

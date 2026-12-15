@@ -140,6 +140,10 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
           }, 0);
         });
         // clickable footnotes: show noterefs in a popover instead of navigating away
+        // Ctrl/Cmd + wheel (or pinch) inside the page: text size instead of WebView zoom
+        rendition.hooks.content.register((contents: any) => {
+          (contents.document as Document).addEventListener("wheel", epubWheelZoom, { passive: false });
+        });
         rendition.hooks.content.register((contents: any) => {
           const doc: Document = contents.document;
           doc.querySelectorAll("a[href]").forEach((a) => {
@@ -399,7 +403,7 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
             <ChevronLeft size={28} />
           </button>
         )}
-        <div className="relative min-w-0 flex-1" style={{ padding: `${prefs.layout === "scroll" ? 48 : 56}px ${pad}px 8px` }}>
+        <div ref={(el) => { if (el && !el.dataset.wz) { el.dataset.wz = "1"; el.addEventListener("wheel", epubWheelZoom, { passive: false }); } }} className="relative min-w-0 flex-1" style={{ padding: `${prefs.layout === "scroll" ? 6 : 16}px ${pad}px 8px` }}>
           <div ref={host} className={`h-full w-full ${prefs.layout === "scroll" ? "mx-auto max-w-[760px]" : ""}`} />
           {prefs.layout === "spread" && !loading && (
             <div className="pointer-events-none absolute bottom-6 left-1/2 top-16 w-px -translate-x-1/2"
@@ -484,4 +488,17 @@ function rangeBox(range: Range, doc: Document): { x: number; top: number; bottom
   const first = rects[0];
   const last = rects[rects.length - 1];
   return { x: ox + (first.left + Math.max(...rects.map((r) => r.right))) / 2, top, bottom, left: first.left + ox, right: last.right + ox };
+}
+
+/** Ctrl/Cmd + wheel in reflowable books scales the text (there's no fixed page to zoom). */
+let wheelAcc = 0;
+function epubWheelZoom(e: WheelEvent) {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  wheelAcc += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  if (Math.abs(wheelAcc) < 40) return;
+  const st = useSettings.getState();
+  const size = Math.min(40, Math.max(12, st.reader.fontSize + (wheelAcc < 0 ? 1 : -1)));
+  wheelAcc = 0;
+  if (size !== st.reader.fontSize) st.set("reader", { ...st.reader, fontSize: size });
 }

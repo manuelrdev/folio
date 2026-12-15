@@ -16,6 +16,8 @@ interface LibraryState {
   refreshScopes: () => Promise<void>;
   refreshStats: () => Promise<void>;
   patchBook: (id: number, patch: Partial<Book>) => void;
+  /** replace (or add) one book from a `book:updated` event */
+  upsertBook: (b: Book) => void;
 }
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -39,6 +41,11 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   refreshCollections: async () => set({ collections: await api.listCollections() }),
   refreshScopes: async () => set({ scopes: await api.listScopes() }),
   refreshStats: async () => set({ stats: await api.getStats() }),
+  upsertBook: (b) => {
+    const cur = get().books;
+    const books = cur.some((x) => x.id === b.id) ? cur.map((x) => (x.id === b.id ? b : x)) : [b, ...cur];
+    set({ books, byId: new Map(books.map((x) => [x.id, x])) });
+  },
   patchBook: (id, patch) => {
     const books = get().books.map((b) => (b.id === id ? { ...b, ...patch } : b));
     set({ books, byId: new Map(books.map((b) => [b.id, b])) });
