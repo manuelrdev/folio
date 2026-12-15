@@ -1,3 +1,4 @@
+import { titlebarProps } from "./lib/windowDrag";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { AmbientBackdrop } from "./components/backdrop/AmbientBackdrop";
@@ -122,7 +123,7 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <Sidebar />
         <main ref={setScrollEl} className="relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-          <div className="drag-region absolute inset-x-0 top-0 z-0 h-10" />
+          <div {...titlebarProps} className="absolute inset-x-0 top-0 z-0 h-10" />
           <ScrollContext.Provider value={scrollEl}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.div

@@ -1,18 +1,22 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import ePub from "epubjs";
-import { Bookmark as BookmarkIcon, ChevronLeft, ChevronRight, Highlighter, List, Loader2, Search, Type, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, Bookmark as BookmarkIcon, ChevronLeft, ChevronRight, Highlighter, List, Loader2, RectangleVertical, Rows3, Search, StickyNote, Type, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useReadingSession } from "../hooks/useReadingSession";
 import { api } from "../lib/api";
 import { fileSrc } from "../lib/platform";
+import { hlColor } from "../lib/highlights";
 import type { Highlight } from "../lib/types";
-import { HL_COLORS } from "../pages/BookDetail";
 import { useLibrary } from "../store/library";
 import type { OpenReader } from "../store/reader";
 import { useSettings } from "../store/settings";
+import { HighlightOutline } from "./HighlightOutline";
+import { HighlightPopover, type PopoverTarget } from "./HighlightPopover";
 import { Panel, ReaderChrome, ToolBtn } from "./ReaderChrome";
 import { READER_THEMES, readerCss } from "./themes";
 import { TypographyPanel } from "./TypographyPanel";
+
+const hlStyle = (color: string) => ({ fill: hlColor(color), "fill-opacity": "0.38", "mix-blend-mode": "multiply" });
 
 interface TocItem {
   label: string;
@@ -35,7 +39,11 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
   const [toc, setToc] = useState<TocItem[]>([]);
   const [panel, setPanel] = useState<null | "toc" | "type" | "search" | "notes">(null);
   const [loc, setLoc] = useState<{ page: number; total: number; pct: number; chapter: string }>({ page: 0, total: 0, pct: open.progress, chapter: "" });
-  const [selection, setSelection] = useState<{ cfi: string; text: string; x: number; y: number } | null>(null);
+  const [selection, setSelection] = useState<{ cfi: string; text: string; position: number } | null>(null);
+  const [popover, setPopover] = useState<PopoverTarget | null>(null);
+  const [noteDots, setNoteDots] = useState<{ id: number; x: number; y: number; color: string; note: string }[]>([]);
+  const markClicked = useRef(0);
+  const hlRef = useRef<Highlight[]>([]);
   const [footnote, setFootnote] = useState<{ html: string; x: number; y: number } | null>(null);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [query, setQuery] = useState("");
@@ -48,6 +56,7 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
   useEffect(() => {
     let destroyed = false;
     let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    let resizeObs: ResizeObserver | null = null;
     (async () => {
       try {
         const buf = await (await fetch(fileSrc(open.path)!)).arrayBuffer();
@@ -66,6 +75,17 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
         });
         rendRef.current = rendition;
         applyTheme(rendition);
+        // re-layout when the viewport changes (window resize, docked outline, fullscreen)
+        let rt: ReturnType<typeof setTimeout> | null = null;
+        resizeObs = new ResizeObserver(() => {
+          if (rt) clearTimeout(rt);
+          rt = setTimeout(() => {
+            const el = host.current;
+            if (!el || destroyed) return;
+            try { rendition.resize(el.clientWidth, el.clientHeight); } catch { /* not ready */ }
+          }, 120);
+        });
+        resizeObs.observe(host.current!);
 
         rendition.on("relocated", (location: any) => {
           const cfi = location.start.cfi;
@@ -83,23 +103,41 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
           }, 800);
         });
         rendition.on("selected", (cfiRange: string, contents: any) => {
-          const range = contents.range(cfiRange);
-          const rect = range.getBoundingClientRect();
-          const frame = host.current!.querySelector("iframe")?.getBoundingClientRect();
-          // locate the iframe that owns this selection
-          const frames = [...host.current!.querySelectorAll("iframe")];
-          const own = frames.find((f) => f.contentDocument === contents.document)?.getBoundingClientRect() ?? frame;
-          setSelection({
-            cfi: cfiRange,
-            text: range.toString(),
-            x: (own?.left ?? 0) + rect.left + rect.width / 2,
-            y: (own?.top ?? 0) + rect.top,
-          });
+          const range: Range = contents.range(cfiRange);
+          const box = rangeBox(range, contents.document);
+          if (!box) return;
+          // reading-order key: spine position, then character offset within the section
+          let offset = 0;
+          try {
+            const pre = contents.document.createRange();
+            pre.setStart(contents.document.body, 0);
+            pre.setEnd(range.startContainer, range.startOffset);
+            offset = Math.min(999_999, pre.toString().length);
+          } catch { /* ignore */ }
+          const spinePos = book.spine.get(cfiRange)?.index ?? 0;
+          const text = range.toString().replace(/\s+/g, " ").trim();
+          if (!text) return;
+          setSelection({ cfi: cfiRange, text, position: spinePos * 1_000_000 + offset });
+          setPopover({ ...box, text });
+        });
+        rendition.on("markClicked", (cfiRange: string, data: any, contents: any) => {
+          markClicked.current = Date.now();
+          const h = hlRef.current.find((x) => x.id === Number(data?.id));
+          if (!h) return;
+          let box: ReturnType<typeof rangeBox> = null;
+          try { box = rangeBox(contents.range(cfiRange), contents.document); } catch { /* ignore */ }
+          if (!box) return;
+          setSelection(null);
+          setPopover({ ...box, text: h.text, id: h.id, color: h.color, note: h.note });
         });
         rendition.on("keyup", (e: KeyboardEvent) => onKey(e));
         rendition.on("click", () => {
-          setSelection(null);
-          setFootnote(null);
+          setTimeout(() => {
+            if (Date.now() - markClicked.current < 300) return;
+            const sel = rendition.getContents?.()?.some?.((c: any) => !c.window.getSelection()?.isCollapsed);
+            if (!sel) { setSelection(null); setPopover(null); }
+            setFootnote(null);
+          }, 0);
         });
         // clickable footnotes: show noterefs in a popover instead of navigating away
         rendition.hooks.content.register((contents: any) => {
@@ -139,19 +177,19 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
 
         await book.ready;
         setToc(book.navigation?.toc ?? []);
-        await rendition.display(open.location || undefined);
+        const focus = open.focusHighlight;
+        await rendition.display(focus?.location || open.location || undefined);
         setLoading(false);
 
-        // existing highlights
-        const hs = await api.listHighlights(open.bookId);
+        // existing highlights (this file's CFIs only)
+        const hs = (await api.listHighlights(open.bookId)).filter((h) => h.location.startsWith("epubcfi") && (h.fileId === open.fileId || h.fileId == null));
         setHighlights(hs);
         for (const h of hs) {
-          if (h.fileId === open.fileId && h.location.startsWith("epubcfi")) {
-            try {
-              rendition.annotations.highlight(h.location, { id: h.id }, undefined, "folio-hl", { fill: HL_COLORS[h.color] ?? HL_COLORS.yellow, "fill-opacity": "0.35", "mix-blend-mode": "multiply" });
-            } catch { /* invalid cfi */ }
-          }
+          try {
+            rendition.annotations.highlight(h.location, { id: h.id }, undefined, "folio-hl", hlStyle(h.color));
+          } catch { /* invalid cfi */ }
         }
+        if (focus) setTimeout(() => pulseMark(focus.id), 250);
 
         // generate locations in the background for accurate page numbers
         const generate = () => book.locations.generate(1200).then(() => {
@@ -170,6 +208,7 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
     })();
     return () => {
       destroyed = true;
+      resizeObs?.disconnect();
       if (saveTimer) clearTimeout(saveTimer);
       api.saveProgress(open.fileId, progressRef.current, rendRef.current?.currentLocation?.()?.start?.cfi ?? open.location).catch(() => {});
       try {
@@ -198,6 +237,7 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
   const prev = () => rendRef.current?.prev();
   function onKey(e: KeyboardEvent) {
     if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+    if ((e.target as HTMLElement)?.tagName === "TEXTAREA") return;
     if (e.key === "ArrowRight" || e.key === "PageDown" || (e.key === " " && !e.shiftKey)) next();
     else if (e.key === "ArrowLeft" || e.key === "PageUp" || (e.key === " " && e.shiftKey)) prev();
     else if (e.key === "Escape") onClose();
@@ -207,14 +247,84 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
     return () => window.removeEventListener("keyup", onKey);
   });
 
-  const addHighlight = async (color: string) => {
+  hlRef.current = highlights;
+
+  const clearDomSelection = () => rendRef.current?.getContents?.().forEach((c: any) => c.window.getSelection()?.removeAllRanges());
+
+  const addHighlight = async (color: string, note?: string | null) => {
     if (!selection) return;
-    const id = await api.addHighlight({ bookId: open.bookId, fileId: open.fileId, location: selection.cfi, text: selection.text, color });
-    rendRef.current?.annotations.highlight(selection.cfi, { id }, undefined, "folio-hl", { fill: HL_COLORS[color], "fill-opacity": "0.35", "mix-blend-mode": "multiply" });
-    setHighlights((h) => [{ id, bookId: open.bookId, fileId: open.fileId, location: selection.cfi, text: selection.text, note: null, color, created: Date.now(), bookTitle: meta?.title ?? "" }, ...h]);
+    const h = await api.addHighlight({
+      bookId: open.bookId, fileId: open.fileId, location: selection.cfi, text: selection.text, color, note: note ?? null,
+      position: selection.position, chapter: loc.chapter || null,
+    });
+    rendRef.current?.annotations.highlight(selection.cfi, { id: h.id }, undefined, "folio-hl", hlStyle(color));
+    setHighlights((hs) => [...hs, h]);
     setSelection(null);
-    rendRef.current?.getContents?.().forEach((c: any) => c.window.getSelection()?.removeAllRanges());
+    clearDomSelection();
   };
+
+  const editHighlight = async (id: number, patch: { color?: string; note?: string | null }) => {
+    const cur = highlights.find((h) => h.id === id);
+    if (!cur) return;
+    const note = patch.note !== undefined ? patch.note : cur.note;
+    await api.updateHighlight(id, note, patch.color ?? null);
+    if (patch.color && patch.color !== cur.color) {
+      const r = rendRef.current;
+      try {
+        r?.annotations.remove(cur.location, "highlight");
+        r?.annotations.highlight(cur.location, { id }, undefined, "folio-hl", hlStyle(patch.color));
+      } catch { /* ignore */ }
+    }
+    setHighlights((hs) => hs.map((h) => (h.id === id ? { ...h, note, color: patch.color ?? h.color, updated: Date.now() } : h)));
+    setPopover((p) => (p && p.id === id ? { ...p, note, color: patch.color ?? p.color } : p));
+  };
+
+  const removeHighlight = async (id: number) => {
+    const cur = highlights.find((h) => h.id === id);
+    await api.deleteHighlight(id);
+    try { if (cur) rendRef.current?.annotations.remove(cur.location, "highlight"); } catch { /* ignore */ }
+    setHighlights((hs) => hs.filter((h) => h.id !== id));
+    setPopover(null);
+  };
+
+  const pulseMark = useCallback((id: number) => {
+    const marks = host.current?.querySelectorAll(`g[data-id="${id}"]`);
+    marks?.forEach((m) => {
+      m.classList.add("folio-hl-pulse");
+      setTimeout(() => m.classList.remove("folio-hl-pulse"), 2600);
+    });
+  }, []);
+
+  const jumpToHighlight = async (h: Highlight) => {
+    await rendRef.current?.display(h.location);
+    setTimeout(() => pulseMark(h.id), 200);
+  };
+
+  // note indicator dots next to highlights that carry a note (recomputed per page)
+  const placeNoteDots = useCallback(() => {
+    const r = rendRef.current;
+    const root = host.current?.getBoundingClientRect();
+    if (!r || !root) return setNoteDots([]);
+    const out: typeof noteDots = [];
+    for (const h of hlRef.current) {
+      if (!h.note) continue;
+      for (const c of r.getContents?.() ?? []) {
+        try {
+          const range: Range = c.range(h.location);
+          if (!range) continue;
+          const box = rangeBox(range, c.document);
+          if (!box || box.right < root.left || box.left > root.right) continue;
+          out.push({ id: h.id, x: Math.min(box.right + 2, root.right - 8), y: box.top, color: h.color, note: h.note });
+          break;
+        } catch { /* not in this view */ }
+      }
+    }
+    setNoteDots(out);
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(placeNoteDots, 60);
+    return () => clearTimeout(t);
+  }, [highlights, loc.page, loc.pct, panel, placeNoteDots]);
 
   const runSearch = async () => {
     const q = query.trim();
@@ -235,6 +345,7 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
   };
 
   const pad = prefs.layout === "scroll" ? 0 : prefs.margin;
+  const setLayout = (layout: typeof prefs.layout) => useSettings.getState().set("reader", { ...useSettings.getState().reader, layout });
   const bookmarkHere = async () => {
     const cfi = rendRef.current?.currentLocation?.()?.start?.cfi;
     if (cfi) await api.addBookmark(open.bookId, open.fileId, cfi, loc.chapter || null);
@@ -263,6 +374,9 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
       fg={theme.fg}
       chrome={theme.chrome}
       pinned={!!panel}
+      aside={panel === "notes" ? (
+        <HighlightOutline highlights={highlights} onJump={jumpToHighlight} onClose={() => setPanel(null)} fg={theme.fg} bg="transparent" />
+      ) : null}
       tools={
         <>
           <ToolBtn label="Contents" onClick={() => setPanel(panel === "toc" ? null : "toc")} active={panel === "toc"}><List size={17} /></ToolBtn>
@@ -270,6 +384,10 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
           <ToolBtn label="Highlights" onClick={() => setPanel(panel === "notes" ? null : "notes")} active={panel === "notes"}><Highlighter size={17} /></ToolBtn>
           <ToolBtn label="Bookmark this page" onClick={bookmarkHere}><BookmarkIcon size={17} /></ToolBtn>
           <ToolBtn label="Typography" onClick={() => setPanel(panel === "type" ? null : "type")} active={panel === "type"}><Type size={17} /></ToolBtn>
+          <span className="mx-1 h-5 w-px bg-current opacity-20" />
+          <ToolBtn label="Single page" onClick={() => setLayout("single")} active={prefs.layout === "single"}><RectangleVertical size={17} /></ToolBtn>
+          <ToolBtn label="Two-page spread" onClick={() => setLayout("spread")} active={prefs.layout === "spread"}><BookOpen size={17} /></ToolBtn>
+          <ToolBtn label="Continuous scroll" onClick={() => setLayout("scroll")} active={prefs.layout === "scroll"}><Rows3 size={17} /></ToolBtn>
         </>
       }
       bottomLeft={loc.total ? `Page ${loc.page} of ${loc.total}` : " "}
@@ -298,15 +416,27 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
       {loading && <div className="absolute inset-0 flex items-center justify-center"><Loader2 className="animate-spin opacity-50" /></div>}
       {error && <div className="absolute inset-0 flex items-center justify-center p-10 text-center text-sm opacity-70">Couldn’t open this EPUB: {error}</div>}
 
-      {selection && (
-        <div className="fixed z-50 flex -translate-x-1/2 -translate-y-full gap-1.5 rounded-full bg-[#111720] p-1.5 shadow-xl"
-          style={{ left: selection.x, top: selection.y - 8 }}>
-          {Object.entries(HL_COLORS).map(([k, c]) => (
-            <button key={k} onClick={() => addHighlight(k)} className="h-6 w-6 rounded-full ring-white/50 hover:ring-2" style={{ background: c }} aria-label={`Highlight ${k}`} />
-          ))}
-          <button onClick={() => setSelection(null)} className="rounded-full p-1 text-white/60 hover:text-white" aria-label="Dismiss"><X size={14} /></button>
-        </div>
+      {popover && (
+        <HighlightPopover
+          key={popover.id ?? "new"}
+          target={popover}
+          onPick={(color, note) => (popover.id != null ? editHighlight(popover.id, { color }) : addHighlight(color, note))}
+          onNote={(note) => popover.id != null && editHighlight(popover.id, { note })}
+          onDelete={popover.id != null ? () => removeHighlight(popover.id!) : undefined}
+          onClose={() => { setPopover(null); setSelection(null); }}
+        />
       )}
+      {noteDots.map((d) => (
+        <button key={d.id} onClick={() => {
+          const h = highlights.find((x) => x.id === d.id);
+          if (h) setPopover({ x: d.x, top: d.y, bottom: d.y + 16, text: h.text, id: h.id, color: h.color, note: h.note });
+        }}
+          title={d.note} aria-label="Show note"
+          className="fixed z-40 grid h-4 w-4 -translate-y-1/2 place-items-center rounded-full shadow ring-1 ring-black/10 transition-transform hover:scale-125"
+          style={{ left: d.x, top: d.y, background: hlColor(d.color) }}>
+          <StickyNote size={9} className="text-black/70" />
+        </button>
+      ))}
       {footnote && (
         <div className="fixed z-50 max-h-64 w-[380px] overflow-y-auto rounded-xl p-4 text-[14px] leading-relaxed shadow-2xl"
           style={{ left: Math.min(footnote.x, window.innerWidth - 400), top: Math.min(footnote.y + 8, window.innerHeight - 280), background: theme.chrome, color: theme.fg, border: `1px solid ${theme.muted}44`, backdropFilter: "blur(16px)" }}>
@@ -338,18 +468,20 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
           ))}
         </div>
       </Panel>
-      <Panel open={panel === "notes"} side="right" onClose={() => setPanel(null)} bg={theme.bg} fg={theme.fg}>
-        <div className="border-b border-black/10 px-5 py-4 text-sm font-semibold">Highlights & Notes</div>
-        <div className="flex-1 space-y-1 overflow-y-auto p-2">
-          {highlights.filter((h) => h.fileId === open.fileId).length === 0 && <div className="p-4 text-sm opacity-60">Select text to highlight it.</div>}
-          {highlights.filter((h) => h.fileId === open.fileId).map((h) => (
-            <button key={h.id} onClick={() => { rendRef.current?.display(h.location); setPanel(null); }} className="flex w-full gap-2 rounded-lg px-3 py-2 text-left text-[13px] hover:bg-black/5">
-              <span className="mt-1 h-3 w-1 shrink-0 rounded" style={{ background: HL_COLORS[h.color] }} />
-              <span className="line-clamp-3 font-serif">{h.text}</span>
-            </button>
-          ))}
-        </div>
-      </Panel>
     </ReaderChrome>
   );
+}
+
+/** Viewport box of a range inside an epub.js iframe. */
+function rangeBox(range: Range, doc: Document): { x: number; top: number; bottom: number; left: number; right: number } | null {
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+  if (!rects.length) return null;
+  const frame = [...document.querySelectorAll("iframe")].find((f) => f.contentDocument === doc)?.getBoundingClientRect();
+  const ox = frame?.left ?? 0;
+  const oy = frame?.top ?? 0;
+  const top = Math.min(...rects.map((r) => r.top)) + oy;
+  const bottom = Math.max(...rects.map((r) => r.bottom)) + oy;
+  const first = rects[0];
+  const last = rects[rects.length - 1];
+  return { x: ox + (first.left + Math.max(...rects.map((r) => r.right))) / 2, top, bottom, left: first.left + ox, right: last.right + ox };
 }

@@ -6,7 +6,10 @@ pub mod audio;
 pub mod comic;
 pub mod epub;
 pub mod fb2;
+pub mod filename;
 pub mod mobi;
+pub mod online;
+pub mod pdf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +48,8 @@ pub struct Extracted {
     pub parts: Option<Vec<Part>>,
     pub manga_rtl: bool,
     pub file_count: i64,
+    /// 0 = derived from the file name, 1 = embedded metadata
+    pub quality: i64,
 }
 
 fn clean(s: Option<String>) -> Option<String> {
@@ -59,8 +64,34 @@ pub fn extract(path: &Path, format: &str) -> Extracted {
         "cbz" | "cbr" | "cb7" | "imgdir" => comic::extract(path, format).unwrap_or_default(),
         "m4b" | "mp3" | "m4a" | "opus" | "ogg" | "flac" => audio::extract_file(path).unwrap_or_default(),
         "audiodir" => audio::extract_dir(path).unwrap_or_default(),
-        _ => Extracted::default(), // pdf: page count & cover are filled in lazily by the reader
+        "pdf" => pdf::extract(path).unwrap_or_default(),
+        _ => Extracted::default(),
     };
+    ex.quality = 1;
+    if ex.title.as_deref().map(filename::is_junk_title).unwrap_or(true) {
+        ex.title = None;
+    }
+    // Smart filename fallback: fills gaps, and replaces titles that are just the raw name.
+    let stem = if path.is_dir() {
+        path.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string()
+    } else {
+        path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string()
+    };
+    let title_is_name = ex.title.as_deref().map(|t| t == stem || t.contains(" -- ")).unwrap_or(true);
+    if let Some(p) = filename::parse(&stem) {
+        if title_is_name && !p.title.is_empty() {
+            ex.title = Some(p.title);
+            ex.quality = 0;
+        }
+        if ex.authors.is_empty() {
+            ex.authors = p.authors;
+        }
+        ex.isbn = ex.isbn.or(p.isbn);
+        ex.publisher = ex.publisher.or(p.publisher);
+        ex.published = ex.published.or(p.year);
+    } else if title_is_name {
+        ex.quality = 0;
+    }
     ex.title = clean(ex.title);
     ex.publisher = clean(ex.publisher);
     ex.description = clean(ex.description);

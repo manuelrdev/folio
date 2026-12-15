@@ -86,8 +86,10 @@ const sessions: Session[] = Array.from({ length: 12 }, (_, i) => ({
 }));
 
 const highlights: Highlight[] = [
-  { id: 1, bookId: 1, fileId: 1, location: "", text: "Every map is a promise that someone, once, came back.", note: null, color: "yellow", created: now - day, bookTitle: "The Lantern Cartographer" },
-  { id: 2, bookId: 17, fileId: 17, location: "", text: "The tide keeps every secret it is given, and returns them only to the patient.", note: null, color: "teal", created: now - day * 2, bookTitle: "The House of Tides" },
+  { id: 1, uid: "a1", bookId: 1, fileId: 1, location: "", text: "Every map is a promise that someone, once, came back.", note: "Theme of return: compare with the final chapter.", color: "yellow", position: 1, chapter: "Chapter 1", created: now - day, updated: now - day, bookTitle: "The Lantern Cartographer" },
+  { id: 3, uid: "a3", bookId: 1, fileId: 1, location: "", text: "Cartographers do not draw the world; they draw what they are willing to believe about it.", note: null, color: "blue", position: 2, chapter: "Chapter 1", created: now - day * 3, updated: now - day * 3, bookTitle: "The Lantern Cartographer" },
+  { id: 4, uid: "a4", bookId: 1, fileId: 1, location: "", text: "A lighthouse is a sentence the coast repeats all night.", note: "Lovely metaphor — use in essay intro?", color: "purple", position: 3, chapter: "Chapter 4", created: now - day * 4, updated: now - day * 4, bookTitle: "The Lantern Cartographer" },
+  { id: 2, uid: "a2", bookId: 17, fileId: 17, location: "", text: "The tide keeps every secret it is given, and returns them only to the patient.", note: null, color: "green", position: 1, chapter: "Prologue", created: now - day * 2, updated: now - day * 2, bookTitle: "The House of Tides" },
 ];
 
 let collections: Collection[] = [{ id: 1, name: "Favourites", bookIds: [1, 7, 17] }];
@@ -100,7 +102,21 @@ const settings: Record<string, unknown> = { userName: "Reader" };
 
 export async function mockInvoke(cmd: string, args: any = {}): Promise<unknown> {
   switch (cmd) {
-    case "app_paths": return { dataDir: "/mock", coverDir: "/mock/covers" };
+    case "app_paths": return { dataDir: "/mock", coverDir: "/mock/covers", metadataDir: "/mock/metadata" };
+    case "remote_books": return [{
+      syncId: "isbn-9780000000123", title: "Orbital Mechanics for Students", authors: ["H. Calder"], isbn: null, coverUrl: null,
+      pageCount: 412, duration: null, status: "reading", rating: 0, progress: 0.37, format: "pdf", location: "153",
+      lastOpened: now - 3_600_000, updatedAt: now - 3_600_000, device: "Windows-4f2a9c",
+    }];
+    case "sync_status": return { backend: "folder", folder: "/Users/you/Library/Mobile Documents/com~apple~CloudDocs/Folio", gistConnected: false, gistId: null, lastSync: now - 120_000, lastError: null, running: false, device: "Mac-81bd03" };
+    case "get_watch_status": return [];
+    case "enrich_missing": return 0;
+    case "add_highlight": {
+      const h: Highlight = { id: Date.now(), uid: String(Date.now()), bookId: args.bookId, fileId: args.fileId, location: args.location, text: args.text,
+        note: args.note, color: args.color ?? "yellow", position: args.position ?? 0, chapter: args.chapter, created: Date.now(), updated: Date.now(), bookTitle: "" };
+      highlights.push(h);
+      return h;
+    }
     case "get_library": return books;
     case "get_book": {
       const b = books.find((x) => x.id === args.id)!;
@@ -116,6 +132,7 @@ export async function mockInvoke(cmd: string, args: any = {}): Promise<unknown> 
           parts: f === "m4b" ? [{ path: "", duration: b.duration ?? 36000, title: b.title }] : null, updated: now,
         })),
         collections: collections.filter((c) => c.bookIds.includes(b.id)).map((c) => c.id),
+        syncId: `isbn-${b.id}`, metaFetched: null, coverSource: "embedded", metaLocked: false,
       };
       return detail;
     }

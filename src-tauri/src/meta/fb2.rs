@@ -3,7 +3,7 @@ use base64::Engine;
 use std::path::Path;
 
 pub fn read_fb2(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = crate::util::read_file(path).ok()?;
     // honour a declared windows-1251 encoding crudely by falling back to lossy utf8
     Some(String::from_utf8_lossy(&bytes).to_string())
 }

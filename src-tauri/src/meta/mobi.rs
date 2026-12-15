@@ -15,7 +15,7 @@ fn cover_index(m: &Mobi) -> Option<usize> {
 }
 
 pub fn extract(path: &Path) -> Option<Extracted> {
-    let m = Mobi::from_path(path).ok()?;
+    let m = Mobi::from_read(crate::util::open_read(path).ok()?).ok()?;
     let mut ex = Extracted::default();
     let t = m.title();
     ex.title = if t.trim().is_empty() { None } else { Some(t) };
@@ -37,7 +37,7 @@ pub fn extract(path: &Path) -> Option<Extracted> {
 
 /// Convert MOBI/AZW3 text to HTML with inlined images (`recindex` → data URI).
 pub fn to_html(path: &Path) -> Result<String, String> {
-    let m = Mobi::from_path(path).map_err(|e| e.to_string())?;
+    let m = Mobi::from_read(crate::util::open_read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let html = m.content_as_string_lossy();
     let images = m.image_records();
     let re = regex::Regex::new(r#"(?i)<img([^>]*?)recindex\s*=\s*["']?0*(\d+)["']?([^>]*)>"#).unwrap();

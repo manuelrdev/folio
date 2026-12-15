@@ -43,7 +43,7 @@ pub fn percent_decode(s: &str) -> String {
 }
 
 pub fn extract(path: &Path) -> Option<Extracted> {
-    let file = File::open(path).ok()?;
+    let file = crate::util::open_read(path).ok()?;
     let mut zip = zip::ZipArchive::new(file).ok()?;
     let container = String::from_utf8(read_entry(&mut zip, "META-INF/container.xml")?).ok()?;
     let cdoc = roxmltree::Document::parse(&container).ok()?;

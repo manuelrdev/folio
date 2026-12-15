@@ -1,6 +1,8 @@
 import {
   Bookmark, ChevronDown, ListMusic, Loader2, Maximize2, Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X,
 } from "lucide-react";
+import { titlebarProps } from "../../lib/windowDrag";
+import { isMac } from "../../lib/platform";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
@@ -184,11 +186,11 @@ export function AudioPlayer() {
               <div className="absolute inset-0 scale-125 opacity-60 blur-[90px]" style={{ background: `radial-gradient(60% 50% at 30% 30%, var(--theme-glow-1), transparent 70%), radial-gradient(50% 50% at 75% 70%, var(--theme-glow-2), transparent 70%)` }} />
               <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/30 to-[#090d12]" />
             </div>
-            <div className="drag-region relative flex h-14 items-center justify-between px-6 pl-[84px]">
-              <button onClick={() => p.setExpanded(false)} className="flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-ink-soft [-webkit-app-region:no-drag] hover:text-ink">
+            <div {...titlebarProps} className={`relative flex h-14 items-center justify-between px-6 ${isMac ? "pl-[84px]" : ""}`}>
+              <button onClick={() => p.setExpanded(false)} className="flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-ink-soft hover:text-ink">
                 <ChevronDown size={18} /> Minimise
               </button>
-              <button onClick={() => setShowChapters(!showChapters)} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm [-webkit-app-region:no-drag] ${showChapters ? "bg-white/10" : "text-ink-soft hover:text-ink"}`}>
+              <button onClick={() => setShowChapters(!showChapters)} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm ${showChapters ? "bg-white/10" : "text-ink-soft hover:text-ink"}`}>
                 <ListMusic size={16} /> Chapters
               </button>
             </div>

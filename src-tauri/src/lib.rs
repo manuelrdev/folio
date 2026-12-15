@@ -1,10 +1,12 @@
 mod commands;
 mod covers;
 mod db;
+mod enrich;
 mod meta;
 mod pages;
 mod palette;
 mod scanner;
+mod sync;
 mod util;
 #[cfg(test)]
 mod tests;
@@ -17,6 +19,8 @@ pub struct AppState {
     pub covers: covers::CoverCache,
     pub scanner: Arc<scanner::Scanner>,
     pub pages: Arc<pages::Pages>,
+    pub enricher: Arc<enrich::Enricher>,
+    pub sync: Arc<sync::SyncEngine>,
 }
 
 #[derive(serde::Serialize)]
@@ -24,6 +28,7 @@ pub struct AppState {
 struct AppPaths {
     data_dir: String,
     cover_dir: String,
+    metadata_dir: String,
 }
 
 #[tauri::command]
@@ -35,6 +40,7 @@ fn app_paths(app: tauri::AppHandle, state: tauri::State<AppState>) -> AppPaths {
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default(),
         cover_dir: state.covers.dir.to_string_lossy().to_string(),
+        metadata_dir: state.enricher.dir.to_string_lossy().to_string(),
     }
 }
 
@@ -57,16 +63,26 @@ pub fn run() {
             let covers = covers::CoverCache::new(cache_dir.join("covers"));
             let scanner = scanner::Scanner::new(app.handle().clone(), db.clone(), covers.clone());
             let pages = pages::Pages::new(db.clone(), cache_dir.join("extract"));
+            // All app data lives in the OS app-data / cache dirs
+            // (%APPDATA% / %LOCALAPPDATA% on Windows, ~/Library on macOS),
+            // never in Documents or next to the user's books.
+            let enricher = enrich::Enricher::new(app.handle().clone(), db.clone(), covers.clone(), data_dir.join("metadata"));
+            let sync = sync::SyncEngine::new(app.handle().clone(), db.clone());
+            scanner.set_enricher(enricher.clone());
+            scanner.set_sync(sync.clone());
 
-            // keep rayon from saturating the machine while indexing in the background
+            // keep rayon's global pool small; disk work uses the scanner's own 2-thread pool
             let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
             let _ = rayon::ThreadPoolBuilder::new()
-                .num_threads((threads / 2).max(2))
+                .num_threads((threads / 2).clamp(2, 4))
                 .build_global();
 
             scanner.watch();
             scanner.scan_async();
-            app.manage(AppState { db, covers, scanner, pages });
+            if enricher.auto_enabled() {
+                enricher.enqueue_missing();
+            }
+            app.manage(AppState { db, covers, scanner, pages, enricher, sync });
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("folio", |ctx, request, responder| {
@@ -114,7 +130,26 @@ pub fn run() {
             commands::comic_info,
             commands::set_cover,
             commands::reset_metadata_lock,
+            commands::set_page_count,
+            commands::fetch_book_info,
+            commands::enrich_missing,
+            commands::get_watch_status,
+            commands::sync_status,
+            commands::sync_now,
+            commands::sync_set_token,
+            commands::sync_configure,
+            commands::remote_books,
+            commands::link_remote_book,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Folio");
+        .build(tauri::generate_context!())
+        .expect("error while building Folio")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // release every OS watcher handle before the process goes away
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.scanner.shutdown();
+                    let _ = state.sync.sync_now_if_enabled();
+                }
+            }
+        });
 }

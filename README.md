@@ -70,15 +70,18 @@ All versions and release notes: **[Releases](https://github.com/manuelrdev/folio
 | Area | Details |
 | --- | --- |
 | **Formats** | EPUB 2/3, PDF, MOBI, AZW3, FB2 · CBZ, CB7, image folders (and `.cbr` files that are ZIP/7z inside) · M4B with embedded chapters, MP3, M4A, OPUS, OGG, FLAC, folders of tracks |
-| **Library** | Multi-folder scanning, live file watching, incremental re-indexing, automatic multi-format grouping, embedded metadata & covers, optional lookup from Open Library / Google Books |
+| **Library** | Multi-folder scanning, live file watching (periodic checks for external/network drives), incremental re-indexing, automatic multi-format grouping, embedded metadata & covers, smart file-name parsing (`Title -- Author -- Year -- Publisher -- isbn13 …`, `Author - Title (Year)`, `[Author] Title`) |
+| **Book info** | Automatic lookup on **Open Library** and **Google Books** (ISBN first, then title + author): clean title, authors, publisher, date, language, page count, subjects, synopsis and a high-resolution cover. Results are cached as JSON in the app-data `metadata/` folder. One-click *Fetch Book Info* per book and *Enrich Missing Metadata* in Settings |
 | **Organisation** | Audiobooks / Books / Comics & Manga / Multi-Format libraries, Authors, Genres, Series, Collections, rule-based **Smart Scopes**, `Ctrl/⌘ + K` command palette |
-| **EPUB reader** | Two-page spread, single page or continuous scroll · font, size, spacing, margins, alignment · Paper, Sepia, Slate and OLED themes · contents, search, highlights & notes, footnote pop-ups, bookmarks |
+| **EPUB reader** | Two-page spread, single page or continuous scroll · font, size, spacing, margins, alignment · Paper, Sepia, Slate and OLED themes · contents, search, footnote pop-ups, bookmarks |
+| **Study highlights** | Select text in a PDF or EPUB → 6 highlight colours, *Add note*, *Copy*. Click a highlight to recolour it, edit its note or delete it; highlights with notes show a small note marker. A **Highlights & Notes** outline (grouped by page/chapter, colour filter, search) jumps straight to any highlight |
 | **Comic & manga reader** | Manga (right-to-left), Comic (left-to-right), Webtoon, Double-page with cover offset · fit width/height/original, zoom & pan · next pages pre-loaded |
-| **PDF reader** | Smooth rendering with text selection, zoom, outline and dark-mode inversion |
+| **PDF reader** | **Single page** (fit width / fit page / zoom %), **two-page spread** sized to fill the window (with optional separate cover page) and **continuous scroll** · selectable text, outline, dark-mode inversion · page 1 becomes the cover when there is no better one |
+| **Sync** | Reading progress, status, rating, highlights and notes between your Mac and Windows PC, matched by ISBN / file fingerprint (never by path). Either a **shared folder** (iCloud Drive, OneDrive, Dropbox, Google Drive, NAS) or a **private GitHub Gist**. Books you're reading on the other computer appear on the Dashboard with a *Locate File* button |
 | **Audiobooks** | Mini player while browsing + full-screen player · chapters, ±15/30 s, 0.5×–4× with pitch preservation, sleep timer, bookmarks, Windows/macOS media controls |
 | **Insights** | Reading streak, yearly goal, monthly challenge, Reading DNA, daily highlight, forgotten gems, reading rhythm, history and achievements |
 | **Personalisation** | Galaxy / Starfield / Aurora / picture backdrops (or your own image), accent colour, Eco Mode, 5 interface languages |
-| **Privacy** | Fully offline. Your library database lives in your OS app-data folder; online metadata lookup happens only when you press *Fetch online* |
+| **Privacy** | Your library database, covers and metadata cache live in the OS app-data folders (`%APPDATA%` / `%LOCALAPPDATA%` on Windows, `~/Library` on macOS), never in Documents or your book folders. Book info lookups send only a book's ISBN or title/author to Open Library and Google Books, and can be turned off in Settings → Book Info. Sync is off until you choose a method; a GitHub token is kept in the macOS Keychain / Windows Credential Manager |
 
 ---
 

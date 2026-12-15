@@ -7,6 +7,8 @@ export interface OpenReader {
   path: string;
   location: string | null;
   progress: number;
+  /** open at this highlight and pulse it */
+  focusHighlight?: { id: number; location: string };
 }
 
 interface ReaderState {

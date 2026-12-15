@@ -10,6 +10,7 @@ import { fileSrc, isTauri } from "../lib/platform";
 import { useLibrary } from "../store/library";
 import { useSettings, type BackdropPreset, type PictureId, type ReaderTheme } from "../store/settings";
 import { useUpdater } from "../store/updater";
+import { MetadataSettings, SyncSettings, useWatchStatus } from "./SyncSettings";
 
 function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
@@ -45,6 +46,7 @@ export function SettingsPage() {
   const scan = useLibrary((x) => x.scan);
   const [folders, setFolders] = useState<string[]>([]);
   const [dataDir, setDataDir] = useState("");
+  const watchOf = useWatchStatus(folders.join("|") + scan.running);
 
   const refreshFolders = () => api.getLibraryFolders().then(setFolders);
   useEffect(() => {
@@ -71,7 +73,14 @@ export function SettingsPage() {
         {folders.map((f) => (
           <div key={f} className="flex items-center gap-3 px-5 py-3.5">
             <Folder size={16} className="text-accent" />
-            <span className="min-w-0 flex-1 truncate text-sm" title={f}>{f}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm" title={f}>{f}</span>
+              {watchOf(f) && watchOf(f)!.mode !== "watch" && (
+                <span className="block truncate text-[11px] text-ink-faint" title={watchOf(f)!.reason ?? ""}>
+                  {watchOf(f)!.mode === "missing" ? "Not reachable right now (drive unplugged?). Books stay in your library." : `Checked for changes every few minutes (${watchOf(f)!.reason})`}
+                </span>
+              )}
+            </span>
             <button onClick={async () => setFolders(await api.removeLibraryFolder(f))} className="rounded-lg p-2 text-ink-faint hover:bg-white/10 hover:text-rose-300" aria-label="Remove folder">
               <Trash2 size={15} />
             </button>
@@ -85,6 +94,14 @@ export function SettingsPage() {
             <RefreshCw size={15} className={scan.running ? "animate-spin" : ""} /> {scan.running ? "Scanning…" : "Rescan now"}
           </button>
         </div>
+      </Section>
+
+      <Section title="Book Info" id="metadata">
+        <MetadataSettings />
+      </Section>
+
+      <Section title="Sync" id="sync">
+        <SyncSettings />
       </Section>
 
       <Section title="Appearance">

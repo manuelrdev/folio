@@ -54,7 +54,8 @@ impl Pages {
             let dest = self.extract_dir.join(file_id.to_string());
             if !dest.exists() {
                 std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
-                sevenz_rust::decompress_file(&path, &dest).map_err(|e| e.to_string())?;
+                let src = crate::util::open_read(&path).map_err(|e| e.to_string())?;
+                sevenz_rust::decompress(src, &dest).map_err(|e| e.to_string())?;
             }
             let mut names: Vec<String> = walkdir::WalkDir::new(&dest)
                 .into_iter()

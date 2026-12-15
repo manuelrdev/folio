@@ -4,6 +4,12 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
+fn open_7z(path: &Path) -> Result<sevenz_rust::SevenZReader<File>, sevenz_rust::Error> {
+    let f = crate::util::open_read(path)?;
+    let len = f.metadata()?.len();
+    sevenz_rust::SevenZReader::new(f, len, sevenz_rust::Password::empty())
+}
+
 /// The real container type of a comic file. `.cbr` files are frequently ZIP or 7z
 /// archives with a different extension; genuine RAR archives are not supported
 /// because no open-source RAR decoder is available.
@@ -12,7 +18,7 @@ pub fn effective_format(path: &Path, format: &str) -> Result<String, String> {
         return Ok(format.to_string());
     }
     let mut head = [0u8; 8];
-    let n = File::open(path).and_then(|mut f| f.read(&mut head)).map_err(|e| e.to_string())?;
+    let n = crate::util::open_read(path).and_then(|mut f| f.read(&mut head)).map_err(|e| e.to_string())?;
     let head = &head[..n];
     if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
         Ok("cbz".into())
@@ -31,7 +37,7 @@ pub fn list_pages(path: &Path, format: &str) -> Result<Vec<String>, String> {
     let format = format.as_str();
     let mut names: Vec<String> = match format {
         "cbz" => {
-            let f = File::open(path).map_err(|e| e.to_string())?;
+            let f = crate::util::open_read(path).map_err(|e| e.to_string())?;
             let zip = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
             zip.file_names()
                 .filter(|n| is_image_name(n) && !n.starts_with("__MACOSX"))
@@ -40,7 +46,7 @@ pub fn list_pages(path: &Path, format: &str) -> Result<Vec<String>, String> {
         }
         "cb7" => {
             let mut v = vec![];
-            let reader = sevenz_rust::SevenZReader::open(path, sevenz_rust::Password::empty())
+            let reader = open_7z(path)
                 .map_err(|e| e.to_string())?;
             for e in reader.archive().files.iter() {
                 if !e.is_directory() && is_image_name(e.name()) {
@@ -71,7 +77,7 @@ pub fn read_page(path: &Path, format: &str, name: &str) -> Result<Vec<u8>, Strin
     let format = effective_format(path, format)?;
     match format.as_str() {
         "cbz" => {
-            let f = File::open(path).map_err(|e| e.to_string())?;
+            let f = crate::util::open_read(path).map_err(|e| e.to_string())?;
             let mut zip = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
             let mut entry = zip.by_name(name).map_err(|e| e.to_string())?;
             let mut buf = Vec::with_capacity(entry.size() as usize);
@@ -80,7 +86,7 @@ pub fn read_page(path: &Path, format: &str, name: &str) -> Result<Vec<u8>, Strin
         }
         "cb7" => {
             let mut out: Option<Vec<u8>> = None;
-            let mut reader = sevenz_rust::SevenZReader::open(path, sevenz_rust::Password::empty())
+            let mut reader = open_7z(path)
                 .map_err(|e| e.to_string())?;
             reader
                 .for_each_entries(|entry, r| {
@@ -97,7 +103,7 @@ pub fn read_page(path: &Path, format: &str, name: &str) -> Result<Vec<u8>, Strin
                 .map_err(|e| e.to_string())?;
             out.ok_or_else(|| "page not found".into())
         }
-        "imgdir" => std::fs::read(path.join(name)).map_err(|e| e.to_string()),
+        "imgdir" => crate::util::read_file(&path.join(name)).map_err(|e| e.to_string()),
         _ => Err("unsupported".into()),
     }
 }
@@ -106,7 +112,7 @@ fn read_comicinfo(path: &Path, format: &str) -> Option<String> {
     let format = effective_format(path, format).ok()?;
     match format.as_str() {
         "cbz" => {
-            let f = File::open(path).ok()?;
+            let f = crate::util::open_read(path).ok()?;
             let mut zip = zip::ZipArchive::new(f).ok()?;
             let name = zip
                 .file_names()
@@ -117,7 +123,7 @@ fn read_comicinfo(path: &Path, format: &str) -> Option<String> {
             e.read_to_string(&mut s).ok()?;
             Some(s)
         }
-        "imgdir" => std::fs::read_to_string(path.join("ComicInfo.xml")).ok(),
+        "imgdir" => crate::util::read_file(&path.join("ComicInfo.xml")).ok().and_then(|b| String::from_utf8(b).ok()),
         _ => None,
     }
 }

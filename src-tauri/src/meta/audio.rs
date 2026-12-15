@@ -26,7 +26,10 @@ struct Basic {
 }
 
 fn read_basic(path: &Path) -> Option<Basic> {
-    let tagged = lofty::read_from_path(path).ok()?;
+    let tagged = {
+        let mut f = crate::util::open_read(path).ok()?;
+        lofty::read_from(&mut f).ok()?
+    };
     let duration = tagged.properties().duration().as_secs_f64();
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
     let mut b = Basic {
@@ -72,7 +75,8 @@ pub fn extract_file(path: &Path) -> Option<Extracted> {
     ex.cover = b.cover;
     let ext = crate::util::ext_of(path);
     if ext == "m4b" || ext == "m4a" {
-        if let Ok(tag) = mp4ameta::Tag::read_from_path(path) {
+        let tag = crate::util::open_read(path).ok().and_then(|f| mp4ameta::Tag::read_from(&mut std::io::BufReader::new(f)).ok());
+        if let Some(tag) = tag {
             let chapters: Vec<Chapter> = tag
                 .chapters()
                 .iter()
@@ -134,7 +138,7 @@ pub fn extract_dir(dir: &Path) -> Option<Extracted> {
     if ex.cover.is_none() {
         // folder.jpg / cover.jpg next to the tracks
         for name in ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "Cover.jpg", "Folder.jpg"] {
-            if let Ok(bytes) = std::fs::read(dir.join(name)) {
+            if let Ok(bytes) = crate::util::read_file(&dir.join(name)) {
                 ex.cover = Some(bytes);
                 break;
             }

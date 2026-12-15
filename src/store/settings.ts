@@ -6,6 +6,13 @@ export type BackdropPreset = "galaxy" | "starfield" | "aurora" | "picture";
 export type PictureId = "galaxy" | "nebula" | "aurora" | "library" | "dusk" | "custom";
 export type ReaderTheme = "paper" | "sepia" | "slate" | "oled";
 export type ReaderLayout = "spread" | "single" | "scroll";
+export type PdfMode = "single" | "spread" | "scroll";
+export type PdfFit = "width" | "page" | number;
+export interface PdfView {
+  mode: PdfMode;
+  fit: PdfFit;
+  coverAlone: boolean;
+}
 export type ComicMode = "rtl" | "ltr" | "webtoon" | "double";
 export type ComicFit = "width" | "height" | "original";
 
@@ -43,6 +50,8 @@ export interface SettingsState {
   comicFit: ComicFit;
   comicCoverOffset: boolean;
   pdfInvert: boolean;
+  pdfView: PdfView;
+  autoFetchMetadata: boolean;
   playbackRate: number;
   set: <K extends keyof Omit<SettingsState, "set" | "load" | "loaded">>(key: K, value: SettingsState[K]) => void;
   load: () => Promise<void>;
@@ -76,6 +85,8 @@ const defaults = {
   comicFit: "height" as ComicFit,
   comicCoverOffset: true,
   pdfInvert: false,
+  pdfView: { mode: "scroll", fit: "width", coverAlone: true } as PdfView,
+  autoFetchMetadata: true,
   playbackRate: 1,
 };
 
@@ -94,6 +105,7 @@ export const useSettings = create<SettingsState>((set) => ({
         if (raw[k] !== undefined) patch[k] = raw[k];
       }
       if (patch.reader) patch.reader = { ...defaults.reader, ...(patch.reader as object) };
+      if (patch.pdfView) patch.pdfView = { ...defaults.pdfView, ...(patch.pdfView as object) };
       // keep newly added widgets visible after upgrades
       if (Array.isArray(patch.widgets)) {
         const w = patch.widgets as WidgetId[];

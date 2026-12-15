@@ -1,6 +1,6 @@
 import {
-  BookOpen, ChevronLeft, Eye, EyeOff, FolderOpen, FolderPlus, Headphones, PenLine, Pencil, Trash2, FileText, Clock, Activity,
-  Timer, Percent,
+  BookOpen, ChevronLeft, Eye, EyeOff, FolderOpen, FolderPlus, Headphones, PenLine, Pencil, FileText, Clock, Activity,
+  Timer, Percent, Globe, Loader2,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -18,6 +18,8 @@ import { useRouter } from "../store/router";
 import { useTheme } from "../store/theme";
 import { useUI } from "../store/ui";
 import { MetadataDrawer } from "./MetadataDrawer";
+import { HighlightOutline } from "../readers/HighlightOutline";
+import { useReader } from "../store/reader";
 
 type Tab = "details" | "files" | "log" | "highlights";
 const STATUS_LABEL: Record<Status, string> = { unread: "Unread", reading: "Reading", rereading: "Rereading", completed: "Completed" };
@@ -42,6 +44,7 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
   const refreshBooks = useLibrary((s) => s.refreshBooks);
   const patchBook = useLibrary((s) => s.patchBook);
   const toast = useUI((s) => s.showToast);
+  const [fetching, setFetching] = useState(false);
 
   const load = useCallback(async () => {
     const [b, s, h] = await Promise.all([api.getBook(id), api.getSessions(id), api.listHighlights(id)]);
@@ -69,6 +72,35 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
       await refreshBooks();
       load();
     }
+  };
+
+  const fetchInfo = async () => {
+    if (!book || fetching) return;
+    setFetching(true);
+    try {
+      const m = await api.fetchBookInfo(book.id);
+      if (m) {
+        await refreshBooks();
+        await load();
+        toast(`Updated from ${m.sources.join(" + ") || "online catalogues"}`);
+      } else toast("No match found online. Try editing the title or ISBN first.");
+    } catch (e) {
+      toast(`Couldn’t fetch book info: ${String(e).slice(0, 120)}`);
+    } finally {
+      setFetching(false);
+    }
+  };
+
+  /** Open the reader at a highlight (with a pulse on it). */
+  const openHighlight = async (h: Highlight) => {
+    if (!book) return;
+    const file = book.files.find((f) => f.id === h.fileId) ?? book.files.find((f) => !isAudioFormat(f.format));
+    if (!file) return;
+    api.touchBook(book.id).catch(() => {});
+    useReader.getState().show({
+      bookId: book.id, fileId: file.id, format: file.format, path: file.path,
+      location: file.location, progress: file.progress, focusHighlight: { id: h.id, location: h.location },
+    });
   };
 
   const similar = useMemo(() => {
@@ -119,7 +151,7 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
         </div>
       </div>
 
-      <div className="grid grid-cols-[minmax(220px,280px)_minmax(0,1fr)] gap-8 px-10 pt-8 2xl:grid-cols-[300px_minmax(0,1fr)_340px] xl:grid-cols-[260px_minmax(0,1fr)_300px]">
+      <div className="mx-auto grid max-w-[1560px] grid-cols-[minmax(200px,260px)_minmax(0,1fr)] gap-x-8 gap-y-6 px-10 pt-8 xl:grid-cols-[clamp(220px,18vw,280px)_minmax(0,1fr)_clamp(280px,22vw,340px)] 2xl:gap-x-10">
         {/* LEFT */}
         <div className="space-y-4">
           <motion.div
@@ -144,13 +176,16 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
               </button>
             )}
           </div>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-5 gap-2">
             <IconBtn label={book.status === "completed" ? "Mark as unread" : "Mark as read"} onClick={() => update({ status: book.status === "completed" ? "unread" : "completed" })}>
               {book.status === "completed" ? <EyeOff size={17} /> : <Eye size={17} />}
             </IconBtn>
             <IconBtn label="Open file location" onClick={() => book.files[0] && reveal(book.files[0].path)}><FolderOpen size={17} /></IconBtn>
             <IconBtn label="Add to collection" onClick={() => setPickCollections(true)}><FolderPlus size={17} /></IconBtn>
             <IconBtn label="Edit metadata" onClick={() => setEditMeta(true)}><Pencil size={17} /></IconBtn>
+            <IconBtn label="Fetch Book Info (Open Library / Google Books)" onClick={fetchInfo}>
+              {fetching ? <Loader2 size={17} className="animate-spin" /> : <Globe size={17} />}
+            </IconBtn>
           </div>
         </div>
 
@@ -165,7 +200,7 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
                     {book.series}{book.seriesIndex != null ? ` · #${book.seriesIndex}` : ""}
                   </button>
                 )}
-                <h1 className="font-serif text-[38px] font-semibold leading-[1.1] tracking-tight">{book.title}</h1>
+                <h1 className="max-w-[46ch] text-balance break-words font-serif font-semibold tracking-tight" style={{ fontSize: "clamp(1.35rem, 2.2vw, 2.1rem)", lineHeight: 1.2 }}>{book.title}</h1>
                 <div className="mt-2 flex flex-wrap gap-x-2 text-[15px] text-ink-soft">
                   {book.authors.length ? book.authors.map((a, i) => (
                     <button key={a} onClick={() => useRouter.getState().go({ name: "filter", kind: "author", value: a })} className="hover:text-ink hover:underline">
@@ -201,12 +236,11 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
           {tab === "files" && <FilesTab book={book} />}
           {tab === "log" && <LogTab sessions={sessions} />}
           {tab === "highlights" && (
-            <HighlightsTab
-              highlights={highlights}
-              onDelete={async (hid) => { await api.deleteHighlight(hid); setHighlights(highlights.filter((x) => x.id !== hid)); }}
-              onNote={async (hid, note) => { await api.updateHighlight(hid, note); setHighlights(highlights.map((x) => (x.id === hid ? { ...x, note } : x))); }}
-              onOpen={() => openBook(book, { prefer: "read" })}
-            />
+            highlights.length ? (
+              <Card className="p-4">
+                <HighlightOutline highlights={highlights} onJump={openHighlight} variant="page" />
+              </Card>
+            ) : <Card className="p-10 text-center text-sm text-ink-faint">No highlights yet. Select text while reading a PDF or EPUB to highlight it and add notes.</Card>
           )}
         </div>
 
@@ -288,10 +322,23 @@ function Row({ k, v, mono }: { k: string; v: string | null | undefined; mono?: b
 
 function DateRow({ k, value, onChange }: { k: string; value: number | null; onChange: (v: number | null) => void }) {
   const v = value ? dayKey(new Date(value)) : "";
+  const [editing, setEditing] = useState(false);
+  // An empty <input type="date"> renders today's date as a placeholder in WebKit,
+  // which looked like a real start/finish date. Show an em dash until one is set.
+  if (!value && !editing) {
+    return (
+      <div className="flex items-center justify-between gap-4">
+        <dt className="text-ink-faint">{k}</dt>
+        <button onClick={() => setEditing(true)} className="rounded-md px-1 text-ink-faint hover:bg-white/5 hover:text-ink" title={`Set ${k.toLowerCase()}`}>—</button>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center justify-between gap-4">
       <dt className="text-ink-faint">{k}</dt>
       <input
+        autoFocus={editing && !value}
+        onBlur={() => setEditing(false)}
         type="date"
         value={v}
         onChange={(e) => onChange(e.target.value ? new Date(e.target.value + "T12:00:00").getTime() : null)}
@@ -466,40 +513,3 @@ function LogTab({ sessions }: { sessions: Session[] }) {
   );
 }
 
-function HighlightsTab({ highlights, onDelete, onNote, onOpen }: {
-  highlights: Highlight[]; onDelete: (id: number) => void; onNote: (id: number, note: string | null) => void; onOpen: () => void;
-}) {
-  if (!highlights.length)
-    return <Card className="p-10 text-center text-sm text-ink-faint">No highlights yet. Select text while reading to highlight it.</Card>;
-  return (
-    <div className="space-y-3">
-      {highlights.map((h) => (
-        <Card key={h.id} className="group p-5">
-          <div className="flex gap-3">
-            <div className="w-1 shrink-0 rounded-full" style={{ background: HL_COLORS[h.color] ?? HL_COLORS.yellow }} />
-            <div className="min-w-0 flex-1">
-              <button onClick={onOpen} className="text-left font-serif text-[15.5px] leading-relaxed text-ink">“{h.text}”</button>
-              <input
-                defaultValue={h.note ?? ""}
-                placeholder="Add a note…"
-                onBlur={(e) => e.target.value !== (h.note ?? "") && onNote(h.id, e.target.value || null)}
-                className="mt-2 w-full bg-transparent text-sm text-ink-soft outline-none placeholder:text-ink-faint"
-              />
-              <div className="mt-1 text-[11px] text-ink-faint">{relTime(h.created)}</div>
-            </div>
-            <button onClick={() => onDelete(h.id)} className="self-start rounded p-1.5 text-ink-faint opacity-0 hover:bg-white/10 hover:text-rose-300 group-hover:opacity-100" aria-label="Delete highlight">
-              <Trash2 size={14} />
-            </button>
-          </div>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
-export const HL_COLORS: Record<string, string> = {
-  yellow: "#facc15",
-  teal: "#2dd4bf",
-  pink: "#f472b6",
-  blue: "#60a5fa",
-};

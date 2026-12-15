@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, FolderPlus, SlidersHorizontal } from "lucide-react"
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { Carousel } from "../components/common/Carousel";
+import { RemoteBooks } from "../components/common/RemoteBooks";
 import { Modal, Toggle } from "../components/common/ui";
 import { WIDGET_COMPONENTS } from "../components/widgets/Widgets";
 import { useT } from "../lib/i18n";
@@ -65,6 +66,7 @@ export function Dashboard() {
         })}
       </div>
 
+      {loaded && books.length === 0 && <RemoteBooks />}
       {loaded && books.length === 0 ? (
         <div className="glass mx-auto mt-6 flex max-w-xl flex-col items-center rounded-3xl p-10 text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--theme-accent)_18%,transparent)] text-accent">
@@ -80,6 +82,7 @@ export function Dashboard() {
       ) : (
         <>
           <Carousel title={t("continueReading")} books={continueReading} />
+          <RemoteBooks />
           <Carousel title={t("recentlyAdded")} books={recent} />
           <Carousel title={t("discover")} books={discover} />
         </>

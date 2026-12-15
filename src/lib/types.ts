@@ -67,6 +67,10 @@ export interface BookDetail extends Book {
   isbn: string | null;
   files: FileInfo[];
   collections: number[];
+  syncId: string | null;
+  metaFetched: number | null;
+  coverSource: string | null;
+  metaLocked: boolean;
 }
 
 export interface Session {
@@ -99,13 +103,17 @@ export interface Stats {
 
 export interface Highlight {
   id: number;
+  uid: string;
   bookId: number;
   fileId: number | null;
   location: string;
   text: string;
   note: string | null;
   color: string;
+  position: number;
+  chapter: string | null;
   created: number;
+  updated: number;
   bookTitle: string;
 }
 
@@ -148,4 +156,53 @@ export interface ScanProgress {
   done: number;
   total: number;
   phase: string;
+}
+
+export interface OnlineMeta {
+  title: string | null;
+  authors: string[];
+  publisher: string | null;
+  published: string | null;
+  language: string | null;
+  pageCount: number | null;
+  isbn: string | null;
+  genres: string[];
+  description: string | null;
+  coverUrl: string | null;
+  sources: string[];
+}
+
+export interface SyncStatus {
+  backend: "off" | "folder" | "gist";
+  folder: string | null;
+  gistConnected: boolean;
+  gistId: string | null;
+  lastSync: number | null;
+  lastError: string | null;
+  running: boolean;
+  device: string;
+}
+
+export interface SyncBook {
+  syncId: string;
+  title: string;
+  authors: string[];
+  isbn: string | null;
+  coverUrl: string | null;
+  pageCount: number | null;
+  duration: number | null;
+  status: string;
+  rating: number;
+  progress: number;
+  format: string | null;
+  location: string | null;
+  lastOpened: number | null;
+  updatedAt: number;
+  device: string;
+}
+
+export interface WatchStatus {
+  path: string;
+  mode: "watch" | "poll" | "missing";
+  reason: string | null;
 }

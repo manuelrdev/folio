@@ -6,7 +6,8 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { LANGS, useT } from "../../lib/i18n";
-import { modKey } from "../../lib/platform";
+import { isMac, modKey } from "../../lib/platform";
+import { titlebarProps } from "../../lib/windowDrag";
 import { useLibrary } from "../../store/library";
 import { useRouter, type Route } from "../../store/router";
 import { useSettings, type BackdropPreset } from "../../store/settings";
@@ -108,21 +109,25 @@ export function Sidebar() {
       className="relative z-20 flex h-full shrink-0 flex-col border-r border-line bg-[rgba(9,13,18,0.55)] backdrop-blur-xl transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
       style={{ width: collapsed ? 68 : "var(--sidebar-w)" }}
     >
-      {/* header: logo + collapse; doubles as window drag region */}
-      <div className="drag-region flex h-14 shrink-0 items-center gap-2 pl-[78px] pr-3 data-[win=true]:pl-4" data-win={!navigator.userAgent.includes("Mac")}>
-        {!collapsed && (
-          <div className="flex flex-1 items-center gap-2">
-            <img src="/logo.png" alt="" className="h-7 w-7 rounded-lg shadow-[0_0_12px_-2px_var(--theme-glow-1)]" draggable={false} />
-            <span className="text-[15px] font-semibold tracking-tight">Folio</span>
-          </div>
-        )}
-        <button
-          onClick={() => setSetting("sidebarCollapsed", !collapsed)}
-          className="rounded-md p-1.5 text-ink-faint [app-region:no-drag] [-webkit-app-region:no-drag] hover:bg-white/10 hover:text-ink"
-          aria-label="Toggle sidebar"
-        >
-          {collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
-        </button>
+      {/* header: on macOS a 32px strip for the traffic lights, then logo + title on the row beneath */}
+      <div {...titlebarProps} className="shrink-0 select-none">
+        {isMac && <div className="h-8" />}
+        <div className={`relative flex items-center ${isMac ? "h-11 pb-1" : "h-14"} ${collapsed ? "justify-center px-2" : isMac ? "justify-center px-10" : "gap-2 pl-4 pr-3"}`}>
+          {!collapsed && (
+            <div className={`flex min-w-0 items-center gap-2 ${isMac ? "" : "flex-1"}`}>
+              <img src="/logo.png" alt="" className="h-7 w-7 shrink-0 rounded-lg shadow-[0_0_12px_-2px_var(--theme-glow-1)]" draggable={false} />
+              <span className="text-[15px] font-semibold tracking-tight">Folio</span>
+            </div>
+          )}
+          <button
+            onClick={() => setSetting("sidebarCollapsed", !collapsed)}
+            className={`rounded-md p-1.5 text-ink-faint hover:bg-white/10 hover:text-ink ${isMac && !collapsed ? "absolute right-3 top-1/2 -translate-y-1/2" : ""} ${!isMac && !collapsed ? "" : ""}`}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+          </button>
+        </div>
       </div>
 
       <div className="px-3">

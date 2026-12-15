@@ -1,7 +1,8 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { isTauri } from "./platform";
 import type {
-  Book, BookDetail, Bookmark, Collection, Highlight, Scope, ScopeRules, Session, Stats,
+  Book, BookDetail, Bookmark, Collection, Highlight, OnlineMeta, Scope, ScopeRules, Session, Stats,
+  SyncBook, SyncStatus, WatchStatus,
 } from "./types";
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -13,7 +14,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 }
 
 export const api = {
-  appPaths: () => invoke<{ dataDir: string; coverDir: string }>("app_paths"),
+  appPaths: () => invoke<{ dataDir: string; coverDir: string; metadataDir: string }>("app_paths"),
   getLibrary: () => invoke<Book[]>("get_library"),
   getBook: (id: number) => invoke<BookDetail>("get_book", { id }),
   updateBook: (id: number, patch: Record<string, unknown>) => invoke<void>("update_book", { id, patch }),
@@ -28,8 +29,10 @@ export const api = {
   getHistory: (limit = 200) => invoke<Session[]>("get_history", { limit }),
   getStats: () => invoke<Stats>("get_stats"),
   listHighlights: (bookId?: number) => invoke<Highlight[]>("list_highlights", { bookId: bookId ?? null }),
-  addHighlight: (h: { bookId: number; fileId: number | null; location: string; text: string; note?: string | null; color?: string }) =>
-    invoke<number>("add_highlight", { note: null, color: null, ...h }),
+  addHighlight: (h: {
+    bookId: number; fileId: number | null; location: string; text: string;
+    note?: string | null; color?: string; position?: number; chapter?: string | null;
+  }) => invoke<Highlight>("add_highlight", { note: null, color: null, position: 0, chapter: null, ...h }),
   updateHighlight: (id: number, note: string | null, color?: string | null) =>
     invoke<void>("update_highlight", { id, note, color: color ?? null }),
   deleteHighlight: (id: number) => invoke<void>("delete_highlight", { id }),
@@ -55,12 +58,23 @@ export const api = {
   rescan: () => invoke<void>("rescan_library"),
   getHtmlContent: (fileId: number) => invoke<string>("get_html_content", { fileId }),
   comicInfo: (fileId: number) => invoke<{ count: number; names: string[] }>("comic_info", { fileId }),
-  setCover: (bookId: number, opts: { dataBase64?: string; path?: string; onlyIfMissing?: boolean }) =>
+  setCover: (bookId: number, opts: { dataBase64?: string; path?: string; onlyIfMissing?: boolean; source?: string }) =>
     invoke<void>("set_cover", {
       bookId,
       dataBase64: opts.dataBase64 ?? null,
       path: opts.path ?? null,
       onlyIfMissing: opts.onlyIfMissing ?? false,
+      source: opts.source ?? null,
     }),
   resetMetadataLock: (id: number) => invoke<void>("reset_metadata_lock", { id }),
+  setPageCount: (bookId: number, pages: number) => invoke<void>("set_page_count", { bookId, pages }),
+  fetchBookInfo: (id: number) => invoke<OnlineMeta | null>("fetch_book_info", { id }),
+  enrichMissing: () => invoke<number>("enrich_missing"),
+  watchStatus: () => invoke<WatchStatus[]>("get_watch_status"),
+  syncStatus: () => invoke<SyncStatus>("sync_status"),
+  syncNow: () => invoke<{ pulled: number; pushed: number; remoteOnly: number }>("sync_now"),
+  syncSetToken: (token: string | null) => invoke<void>("sync_set_token", { token }),
+  syncConfigure: (backend: SyncStatus["backend"], folder: string | null) => invoke<void>("sync_configure", { backend, folder }),
+  remoteBooks: () => invoke<SyncBook[]>("remote_books"),
+  linkRemoteBook: (syncId: string, path: string) => invoke<void>("link_remote_book", { syncId, path }),
 };

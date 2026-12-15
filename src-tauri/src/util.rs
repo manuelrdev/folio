@@ -125,3 +125,36 @@ pub fn mime_for(name: &str) -> &'static str {
     else if lower.ends_with(".bmp") { "image/bmp" }
     else { "image/jpeg" }
 }
+
+/// Open a book file read-only without ever locking it against Explorer, OneDrive
+/// or other apps. On Windows this passes FILE_SHARE_READ | FILE_SHARE_WRITE |
+/// FILE_SHARE_DELETE explicitly; the handle is dropped as soon as the caller's
+/// scope ends.
+pub fn open_read(p: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.share_mode(0x1 | 0x2 | 0x4);
+    }
+    o.open(p)
+}
+
+/// Read a whole file through [`open_read`] in one tightly scoped call.
+pub fn read_file(p: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut f = open_read(p)?;
+    let mut v = Vec::with_capacity(f.metadata().map(|m| m.len() as usize).unwrap_or(0));
+    f.read_to_end(&mut v)?;
+    Ok(v)
+}
+
+/// Read at most `limit` bytes from the start of a file.
+pub fn read_head(p: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let f = open_read(p)?;
+    let mut v = Vec::with_capacity(limit);
+    f.take(limit as u64).read_to_end(&mut v)?;
+    Ok(v)
+}

@@ -15,7 +15,10 @@ export async function applyPreviewRoute() {
   else if (name === "explore") go({ name: "explore", kind: (arg as "authors") ?? "authors" });
   else if (["stats", "history", "achievements", "settings"].includes(name)) go({ name } as Route);
   else if (name === "backdrop") useSettings.setState({ backdrop: arg as "aurora" });
-  else if (name === "player") {
+  else if (name === "pdf") {
+    const { useReader } = await import("../store/reader");
+    useReader.getState().show({ bookId: 1, fileId: 10, format: "pdf", path: arg ? decodeURIComponent(arg) : "/sample.pdf", location: "1", progress: 0 });
+  } else if (name === "player") {
     const book = await api.getBook(Number(arg ?? 4));
     await usePlayer.getState().load(book, book.files[0].id, false);
     usePlayer.getState().setExpanded(true);

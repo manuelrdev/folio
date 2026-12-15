@@ -19,7 +19,7 @@ interface UpdaterState {
 }
 
 export const useUpdater = create<UpdaterState>((set, get) => ({
-  current: "0.1.0",
+  current: "0.2.0",
   status: "idle",
   update: null,
   downloaded: 0,

@@ -161,3 +161,69 @@ fn palette_extracts_from_cover() {
     let p = palette::extract(&img);
     assert!(p.dominant.starts_with('#') && p.accent_safe.len() == 7);
 }
+
+#[test]
+fn parses_annas_archive_style_names() {
+    use crate::meta::filename::parse;
+    let p = parse("Parametric Modeling with SOLIDWORKS 2025 -- Paul J Schilling, Randy H Shih -- 2025 -- SDC Publications -- isbn13 9781630576998").unwrap();
+    assert_eq!(p.title, "Parametric Modeling with SOLIDWORKS 2025");
+    assert_eq!(p.authors, vec!["Paul J Schilling", "Randy H Shih"]);
+    assert_eq!(p.year.as_deref(), Some("2025"));
+    assert_eq!(p.publisher.as_deref(), Some("SDC Publications"));
+    assert_eq!(p.isbn.as_deref(), Some("9781630576998"));
+}
+
+#[test]
+fn parses_author_title_names() {
+    use crate::meta::filename::parse;
+    let p = parse("Ursula K. Le Guin - The Dispossessed (1974)").unwrap();
+    assert_eq!(p.title, "The Dispossessed");
+    assert_eq!(p.authors, vec!["Ursula K. Le Guin"]);
+    assert_eq!(p.year.as_deref(), Some("1974"));
+    let p = parse("[Herbert, Frank] Dune").unwrap();
+    assert_eq!(p.title, "Dune");
+    assert_eq!(p.authors, vec!["Frank Herbert"]);
+    assert!(parse("just a plain title").is_none());
+}
+
+#[test]
+fn sync_merge_is_per_book_and_per_highlight() {
+    use crate::sync::*;
+    let hl = |uid: &str, updated: i64, note: &str| SyncHighlight {
+        uid: uid.into(), updated, note: Some(note.into()), color: "yellow".into(), ..Default::default()
+    };
+    let mut a = SyncDoc::default();
+    a.books.insert("x".into(), SyncBook { sync_id: "x".into(), progress: 0.5, updated_at: 200,
+        highlights: vec![hl("h1", 10, "mac"), hl("h2", 50, "mac-new")], ..Default::default() });
+    a.books.insert("only-a".into(), SyncBook { sync_id: "only-a".into(), updated_at: 1, ..Default::default() });
+    let mut b = SyncDoc::default();
+    b.books.insert("x".into(), SyncBook { sync_id: "x".into(), progress: 0.2, updated_at: 100,
+        highlights: vec![hl("h1", 20, "win-new"), hl("h2", 40, "win"), hl("h3", 5, "win-only")], ..Default::default() });
+    let m = merge(a, b);
+    assert_eq!(m.books.len(), 2);
+    let x = &m.books["x"];
+    assert_eq!(x.progress, 0.5); // newer book state wins
+    let note = |u: &str| x.highlights.iter().find(|h| h.uid == u).unwrap().note.clone().unwrap();
+    assert_eq!(note("h1"), "win-new");
+    assert_eq!(note("h2"), "mac-new");
+    assert_eq!(note("h3"), "win-only");
+}
+
+#[test]
+fn refuses_to_watch_profile_and_documents() {
+    if let Some(home) = dirs::home_dir() {
+        assert!(crate::scanner::watch_refusal(&home).is_some());
+    }
+    if let Some(docs) = dirs::document_dir() {
+        assert!(crate::scanner::watch_refusal(&docs).is_some());
+    }
+    assert!(crate::scanner::watch_refusal(std::path::Path::new("/")).is_some());
+}
+
+#[test]
+#[ignore = "network"]
+fn online_lookup_by_isbn() {
+    let m = crate::meta::online::fetch(Some("9781630576998"), "Parametric Modeling with SOLIDWORKS 2025", Some("Paul J Schilling")).unwrap().unwrap();
+    println!("{m:#?}");
+    assert!(m.title.is_some());
+}

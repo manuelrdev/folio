@@ -115,6 +115,33 @@ const MIGRATIONS: &[&str] = &[
         value  TEXT NOT NULL
     );
     "#,
+    // v2 — sync identity, metadata provenance, synced highlights, date fixes
+    r#"
+    ALTER TABLE books ADD COLUMN sync_id TEXT;
+    ALTER TABLE books ADD COLUMN sync_updated INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE books ADD COLUMN meta_quality INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE books ADD COLUMN meta_fetched INTEGER;
+    ALTER TABLE books ADD COLUMN cover_source TEXT;
+    ALTER TABLE books ADD COLUMN cover_url TEXT;
+    CREATE INDEX idx_books_sync ON books(sync_id);
+
+    ALTER TABLE highlights ADD COLUMN uid TEXT;
+    ALTER TABLE highlights ADD COLUMN updated INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE highlights ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE highlights ADD COLUMN position REAL NOT NULL DEFAULT 0;
+    ALTER TABLE highlights ADD COLUMN chapter TEXT;
+    UPDATE highlights SET uid = lower(hex(randomblob(16))), updated = created WHERE uid IS NULL;
+    CREATE UNIQUE INDEX idx_highlights_uid ON highlights(uid);
+
+    CREATE TABLE remote_books (
+        sync_id  TEXT PRIMARY KEY,
+        data     TEXT NOT NULL,
+        updated  INTEGER NOT NULL
+    );
+
+    UPDATE books SET start_date = NULL WHERE status = 'unread' AND progress = 0;
+    UPDATE books SET finish_date = NULL WHERE status <> 'completed';
+    "#,
 ];
 
 impl Db {
@@ -189,6 +216,23 @@ impl Db {
             params![key, value],
         )?;
         Ok(())
+    }
+
+    /// Read a setting stored as a JSON string (as the frontend writes them).
+    pub fn get_str(&self, key: &str) -> Option<String> {
+        let raw = self.get_setting(key)?;
+        let v = serde_json::from_str::<serde_json::Value>(&raw).ok();
+        match v {
+            Some(serde_json::Value::String(s)) => Some(s),
+            Some(serde_json::Value::Null) => None,
+            Some(other) => Some(other.to_string()),
+            None => Some(raw),
+        }
+        .filter(|s| !s.is_empty())
+    }
+
+    pub fn set_str(&self, key: &str, value: &str) -> rusqlite::Result<()> {
+        self.set_setting(key, &serde_json::Value::String(value.to_string()).to_string())
     }
 
     pub fn library_folders(&self) -> Vec<String> {

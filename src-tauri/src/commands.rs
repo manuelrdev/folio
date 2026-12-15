@@ -70,6 +70,10 @@ pub struct BookDetail {
     pub isbn: Option<String>,
     pub files: Vec<FileInfo>,
     pub collections: Vec<i64>,
+    pub sync_id: Option<String>,
+    pub meta_fetched: Option<i64>,
+    pub cover_source: Option<String>,
+    pub meta_locked: bool,
 }
 
 const SUMMARY_SQL: &str = "
@@ -151,10 +155,15 @@ pub fn get_book(state: State<AppState>, id: i64) -> CmdResult<BookDetail> {
     let summary = conn
         .query_row(&format!("{SUMMARY_SQL} WHERE b.id=?1"), [id], |r| summary_from_row(&state, r))
         .map_err(err)?;
-    let (description, review, isbn): (Option<String>, Option<String>, Option<String>) = conn
-        .query_row("SELECT description, review, isbn FROM books WHERE id=?1", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
+    #[allow(clippy::type_complexity)]
+    let (description, review, isbn, sync_id, meta_fetched, cover_source, meta_locked): (
+        Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, Option<String>, bool,
+    ) = conn
+        .query_row(
+            "SELECT description, review, isbn, sync_id, meta_fetched, cover_source, meta_locked FROM books WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get::<_, i64>(6)? != 0)),
+        )
         .map_err(err)?;
     let mut stmt = conn
         .prepare(
@@ -190,7 +199,7 @@ pub fn get_book(state: State<AppState>, id: i64) -> CmdResult<BookDetail> {
         .map_err(err)?
         .filter_map(|r| r.ok())
         .collect();
-    Ok(BookDetail { summary, description, review, isbn, files, collections })
+    Ok(BookDetail { summary, description, review, isbn, files, collections, sync_id, meta_fetched, cover_source, meta_locked })
 }
 
 /// Update editable book fields. `patch` keys are camelCase field names.
@@ -218,6 +227,7 @@ pub fn update_book(state: State<AppState>, id: i64, patch: HashMap<String, Value
     ];
     let conn = state.db.conn.lock();
     let mut locked = false;
+    let mut synced = false;
     for (k, v) in patch {
         let Some((_, col, is_meta)) = map.iter().find(|(name, _, _)| *name == k) else { continue };
         let val: rusqlite::types::Value = match v {
@@ -236,12 +246,15 @@ pub fn update_book(state: State<AppState>, id: i64, patch: HashMap<String, Value
         conn.execute(&format!("UPDATE books SET {col}=?1 WHERE id=?2"), params![val, id])
             .map_err(err)?;
         locked |= *is_meta;
+        synced |= matches!(*col, "status" | "rating" | "progress" | "start_date" | "finish_date");
         if *col == "status" {
             let now = now_ms();
             conn.execute(
                 "UPDATE books SET
-                   finish_date = CASE WHEN status='completed' AND finish_date IS NULL THEN ?2 ELSE finish_date END,
-                   start_date  = CASE WHEN status IN ('reading','rereading') AND start_date IS NULL THEN ?2 ELSE start_date END,
+                   finish_date = CASE WHEN status='completed' AND finish_date IS NULL THEN ?2
+                                      WHEN status<>'completed' THEN NULL ELSE finish_date END,
+                   start_date  = CASE WHEN status IN ('reading','rereading','completed') AND start_date IS NULL THEN ?2
+                                      WHEN status='unread' THEN NULL ELSE start_date END,
                    progress    = CASE WHEN status='completed' THEN 1.0 WHEN status='unread' THEN 0 ELSE progress END
                  WHERE id=?1",
                 params![id, now],
@@ -251,6 +264,11 @@ pub fn update_book(state: State<AppState>, id: i64, patch: HashMap<String, Value
     }
     if locked {
         conn.execute("UPDATE books SET meta_locked=1 WHERE id=?1", [id]).map_err(err)?;
+    }
+    if synced {
+        conn.execute("UPDATE books SET sync_updated=?1 WHERE id=?2", params![now_ms(), id]).map_err(err)?;
+        drop(conn);
+        state.sync.request(true);
     }
     Ok(())
 }
@@ -281,19 +299,27 @@ pub fn save_progress(
              WHEN status = 'completed' AND ?1 < 0.98 THEN 'rereading'
              ELSE status END,
            start_date = COALESCE(start_date, ?2),
-           finish_date = CASE WHEN ?1 >= 0.995 AND finish_date IS NULL THEN ?2 ELSE finish_date END
+           finish_date = CASE WHEN ?1 >= 0.995 AND finish_date IS NULL THEN ?2 ELSE finish_date END,
+           sync_updated = ?2
          WHERE id=?3",
         params![progress, now, book_id],
     )
     .map_err(err)?;
+    drop(conn);
+    // debounced: at most one sync every 15s while reading
+    state.sync.request(false);
     Ok(())
 }
 
 #[tauri::command]
 pub fn touch_book(state: State<AppState>, id: i64) -> CmdResult<()> {
     let conn = state.db.conn.lock();
-    conn.execute("UPDATE books SET last_opened=?1 WHERE id=?2", params![now_ms(), id])
-        .map_err(err)?;
+    // opening a book is what starts it: set the start date only now
+    conn.execute(
+        "UPDATE books SET last_opened=?1, start_date=COALESCE(start_date, ?1), sync_updated=?1 WHERE id=?2",
+        params![now_ms(), id],
+    )
+    .map_err(err)?;
     Ok(())
 }
 
@@ -466,45 +492,59 @@ pub fn get_stats(state: State<AppState>) -> CmdResult<Stats> {
 #[serde(rename_all = "camelCase")]
 pub struct Highlight {
     pub id: i64,
+    pub uid: String,
     pub book_id: i64,
     pub file_id: Option<i64>,
     pub location: String,
     pub text: String,
     pub note: Option<String>,
     pub color: String,
+    pub position: f64,
+    pub chapter: Option<String>,
     pub created: i64,
+    pub updated: i64,
     pub book_title: String,
 }
 
+const HL_SQL: &str = "SELECT h.id, h.uid, h.book_id, h.file_id, h.location, h.text, h.note, h.color, h.position, h.chapter,
+       h.created, h.updated, b.title FROM highlights h JOIN books b ON b.id=h.book_id";
+
+fn hl_from_row(r: &Row) -> rusqlite::Result<Highlight> {
+    Ok(Highlight {
+        id: r.get(0)?,
+        uid: r.get(1)?,
+        book_id: r.get(2)?,
+        file_id: r.get(3)?,
+        location: r.get(4)?,
+        text: r.get(5)?,
+        note: r.get(6)?,
+        color: r.get(7)?,
+        position: r.get(8)?,
+        chapter: r.get(9)?,
+        created: r.get(10)?,
+        updated: r.get(11)?,
+        book_title: r.get(12)?,
+    })
+}
+
+/// Highlights for one book in reading order, or all (newest first).
 #[tauri::command]
 pub fn list_highlights(state: State<AppState>, book_id: Option<i64>) -> CmdResult<Vec<Highlight>> {
     let conn = state.db.conn.lock();
+    let order = if book_id.is_some() { "h.position ASC, h.created ASC" } else { "h.created DESC" };
     let mut stmt = conn
-        .prepare(
-            "SELECT h.id, h.book_id, h.file_id, h.location, h.text, h.note, h.color, h.created, b.title
-             FROM highlights h JOIN books b ON b.id=h.book_id
-             WHERE (?1 IS NULL OR h.book_id=?1) ORDER BY h.created DESC",
-        )
+        .prepare(&format!("{HL_SQL} WHERE h.deleted=0 AND (?1 IS NULL OR h.book_id=?1) ORDER BY {order}"))
         .map_err(err)?;
-    let rows = stmt
-        .query_map([book_id], |r| {
-            Ok(Highlight {
-                id: r.get(0)?,
-                book_id: r.get(1)?,
-                file_id: r.get(2)?,
-                location: r.get(3)?,
-                text: r.get(4)?,
-                note: r.get(5)?,
-                color: r.get(6)?,
-                created: r.get(7)?,
-                book_title: r.get(8)?,
-            })
-        })
-        .map_err(err)?;
+    let rows = stmt.query_map([book_id], hl_from_row).map_err(err)?;
     Ok(rows.filter_map(|r| r.ok()).collect())
 }
 
+fn touch_sync(conn: &rusqlite::Connection, book_id: i64) {
+    let _ = conn.execute("UPDATE books SET sync_updated=?1 WHERE id=?2", params![now_ms(), book_id]);
+}
+
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn add_highlight(
     state: State<AppState>,
     book_id: i64,
@@ -513,30 +553,53 @@ pub fn add_highlight(
     text: String,
     note: Option<String>,
     color: Option<String>,
-) -> CmdResult<i64> {
+    position: Option<f64>,
+    chapter: Option<String>,
+) -> CmdResult<Highlight> {
+    let now = now_ms();
+    let uid = uuid::Uuid::new_v4().simple().to_string();
     let conn = state.db.conn.lock();
     conn.execute(
-        "INSERT INTO highlights(book_id, file_id, location, text, note, color, created) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        params![book_id, file_id, location, text, note, color.unwrap_or_else(|| "yellow".into()), now_ms()],
+        "INSERT INTO highlights(book_id, file_id, location, text, note, color, created, uid, updated, deleted, position, chapter)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?7,0,?9,?10)",
+        params![book_id, file_id, location, text, note, color.unwrap_or_else(|| "yellow".into()), now, uid, position.unwrap_or(0.0), chapter],
     )
     .map_err(err)?;
-    Ok(conn.last_insert_rowid())
+    let id = conn.last_insert_rowid();
+    touch_sync(&conn, book_id);
+    let h = conn.query_row(&format!("{HL_SQL} WHERE h.id=?1"), [id], hl_from_row).map_err(err)?;
+    drop(conn);
+    state.sync.request(false);
+    Ok(h)
 }
 
 #[tauri::command]
 pub fn update_highlight(state: State<AppState>, id: i64, note: Option<String>, color: Option<String>) -> CmdResult<()> {
     let conn = state.db.conn.lock();
+    let note = note.filter(|n| !n.trim().is_empty());
     conn.execute(
-        "UPDATE highlights SET note=?1, color=COALESCE(?2, color) WHERE id=?3",
-        params![note, color, id],
+        "UPDATE highlights SET note=?1, color=COALESCE(?2, color), updated=?3 WHERE id=?4",
+        params![note, color, now_ms(), id],
     )
     .map_err(err)?;
+    if let Ok(book_id) = conn.query_row("SELECT book_id FROM highlights WHERE id=?1", [id], |r| r.get(0)) {
+        touch_sync(&conn, book_id);
+    }
+    drop(conn);
+    state.sync.request(false);
     Ok(())
 }
 
+/// Soft delete so the deletion propagates to other devices.
 #[tauri::command]
 pub fn delete_highlight(state: State<AppState>, id: i64) -> CmdResult<()> {
-    state.db.conn.lock().execute("DELETE FROM highlights WHERE id=?1", [id]).map_err(err)?;
+    let conn = state.db.conn.lock();
+    conn.execute("UPDATE highlights SET deleted=1, updated=?1 WHERE id=?2", params![now_ms(), id]).map_err(err)?;
+    if let Ok(book_id) = conn.query_row("SELECT book_id FROM highlights WHERE id=?1", [id], |r| r.get(0)) {
+        touch_sync(&conn, book_id);
+    }
+    drop(conn);
+    state.sync.request(false);
     Ok(())
 }
 
@@ -816,6 +879,7 @@ pub async fn set_cover(
     data_base64: Option<String>,
     path: Option<String>,
     only_if_missing: Option<bool>,
+    source: Option<String>,
 ) -> CmdResult<()> {
     if only_if_missing.unwrap_or(false) {
         let has: bool = state
@@ -833,7 +897,7 @@ pub async fn set_cover(
             let raw = b64.split_once(',').map(|(_, d)| d.to_string()).unwrap_or(b64);
             base64::engine::general_purpose::STANDARD.decode(raw).map_err(err)?
         }
-        (None, Some(p)) => std::fs::read(p).map_err(err)?,
+        (None, Some(p)) => crate::util::read_file(std::path::Path::new(&p)).map_err(err)?,
         _ => return Err("no image supplied".into()),
     };
     let covers = state.covers.clone();
@@ -852,8 +916,8 @@ pub async fn set_cover(
         }
     }
     conn.execute(
-        "UPDATE books SET cover_hash=?1, palette=?2 WHERE id=?3",
-        params![hash, serde_json::to_string(&pal).map_err(err)?, book_id],
+        "UPDATE books SET cover_hash=?1, palette=?2, cover_source=?3 WHERE id=?4",
+        params![hash, serde_json::to_string(&pal).map_err(err)?, source.unwrap_or_else(|| "user".into()), book_id],
     )
     .map_err(err)?;
     Ok(())
@@ -863,10 +927,106 @@ pub async fn set_cover(
 pub fn reset_metadata_lock(state: State<AppState>, id: i64) -> CmdResult<()> {
     {
         let conn = state.db.conn.lock();
-        conn.execute("UPDATE books SET meta_locked=0 WHERE id=?1", [id]).map_err(err)?;
+        conn.execute("UPDATE books SET meta_locked=0, meta_quality=MIN(meta_quality, 1) WHERE id=?1", [id]).map_err(err)?;
         // force re-extraction on the next scan
         conn.execute("UPDATE files SET mtime=0 WHERE book_id=?1", [id]).map_err(err)?;
     }
+    state.scanner.scan_async();
+    Ok(())
+}
+
+/// PDF page count discovered by the reader (for files too large to parse on scan).
+#[tauri::command]
+pub fn set_page_count(state: State<AppState>, book_id: i64, pages: i64) -> CmdResult<()> {
+    state
+        .db
+        .conn
+        .lock()
+        .execute("UPDATE books SET page_count=?1 WHERE id=?2 AND page_count IS NULL", params![pages, book_id])
+        .map_err(err)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- online metadata
+
+/// "Fetch Book Info": query Open Library / Google Books now and overwrite with the result.
+#[tauri::command]
+pub async fn fetch_book_info(state: State<'_, AppState>, id: i64) -> CmdResult<Option<crate::meta::online::OnlineMeta>> {
+    let en = state.enricher.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // user-triggered fetch overrides the manual-edit lock for fields the APIs return
+        en.enrich(id, true)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// "Enrich Missing Metadata": queue every book that still lacks good metadata.
+#[tauri::command]
+pub fn enrich_missing(state: State<AppState>) -> usize {
+    // allow books that previously had no match to be retried
+    let _ = state.db.conn.lock().execute("UPDATE books SET meta_fetched=NULL WHERE meta_fetched=-1", []);
+    state.enricher.enqueue_missing()
+}
+
+#[tauri::command]
+pub fn get_watch_status(state: State<AppState>) -> Vec<crate::scanner::WatchStatus> {
+    state.scanner.watch_status()
+}
+
+// ---------------------------------------------------------------- sync
+
+#[tauri::command]
+pub fn sync_status(state: State<AppState>) -> crate::sync::SyncStatus {
+    state.sync.status()
+}
+
+#[tauri::command]
+pub async fn sync_now(state: State<'_, AppState>) -> CmdResult<crate::sync::SyncReport> {
+    let s = state.sync.clone();
+    tauri::async_runtime::spawn_blocking(move || s.sync_now()).await.map_err(err)?
+}
+
+#[tauri::command]
+pub async fn sync_set_token(state: State<'_, AppState>, token: Option<String>) -> CmdResult<()> {
+    let s = state.sync.clone();
+    tauri::async_runtime::spawn_blocking(move || s.set_token(token)).await.map_err(err)?
+}
+
+#[tauri::command]
+pub fn sync_configure(state: State<AppState>, backend: String, folder: Option<String>) -> CmdResult<()> {
+    if !matches!(backend.as_str(), "off" | "folder" | "gist") {
+        return Err("unknown sync backend".into());
+    }
+    if backend == "folder" {
+        let f = folder.clone().ok_or("Choose a folder")?;
+        if !PathBuf::from(&f).is_dir() {
+            return Err("Folder does not exist".into());
+        }
+        state.db.set_str("sync_folder", &f).map_err(err)?;
+    }
+    state.db.set_str("sync_backend", &backend).map_err(err)?;
+    state.sync.request(true);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn remote_books(state: State<AppState>) -> Vec<crate::sync::SyncBook> {
+    state.sync.remote_books()
+}
+
+/// "Locate File" for a book that so far exists only on another device.
+#[tauri::command]
+pub fn link_remote_book(state: State<AppState>, sync_id: String, path: String) -> CmdResult<()> {
+    let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err("File does not exist".into());
+    }
+    if state.sync.remote_book(&sync_id).is_none() {
+        return Err("Unknown synced book".into());
+    }
+    // remember the chosen file's identity so the next sync attaches the remote progress to it
+    state.scanner.link_file(&path, &sync_id);
     state.scanner.scan_async();
     Ok(())
 }
