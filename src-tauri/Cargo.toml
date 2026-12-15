@@ -1,6 +1,6 @@
 [package]
 name = "folio"
-version = "0.2.2"
+version = "0.2.3"
 description = "Folio — local-first reader for eBooks, comics and audiobooks"
 authors = ["Folio contributors"]
 license = "MIT"
