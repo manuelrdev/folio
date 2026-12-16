@@ -96,7 +96,8 @@ function Picture({ src }: { src: string | undefined }) {
  * Layered ambient background:
  *   base → preset scene (image / colour pools) → star canvas → theme light spill → vignette
  * Everything moves on the shared ambient clock (capped fps, transforms only) and
- * freezes when the window is in the background, a reader is open, or in Eco Mode.
+ * freezes when the window is in the background, a reader or the full-screen
+ * player is open, in Eco Mode, or with reduced motion.
  */
 export function AmbientBackdrop({ intensity }: Props) {
   const preset = useSettings((s) => s.backdrop);

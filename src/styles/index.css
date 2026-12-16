@@ -2,8 +2,8 @@
 
 @theme {
   --font-sans: "Inter", "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --font-mono: "SF Mono", "Cascadia Code", Consolas, monospace;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Noto Serif", "Liberation Serif", serif;
+  --font-mono: "SF Mono", "Cascadia Code", Consolas, "JetBrains Mono", "Noto Sans Mono", monospace;
 
   --color-base: #090d12;
   --color-elevated: #111720;

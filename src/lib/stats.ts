@@ -73,7 +73,7 @@ export function readingDna(books: Book[], stats: Stats | null): { archetype: str
     { key: "time", label: "Time", value: time, color: "#60a5fa", hint: time > 0.45 ? "Night owl" : "Daylight reader" },
     { key: "speed", label: "Speed", value: speed, color: "#f472b6", hint: speed > 0.5 ? "Swift" : "Savouring" },
   ];
-  if (!started.length && !act.length) return { archetype: "Still forming — start a book", traits };
+  if (!started.length && !act.length) return { archetype: "Still forming…", traits };
   const adjective = rhythm > 0.5 ? "Disciplined" : time > 0.45 ? "Nocturnal" : speed > 0.6 ? "Voracious" : "Curious";
   const noun = variety > 0.5 ? "Genre Hopper" : length > 0.55 ? "Epic Devourer" : speed > 0.6 ? "Page Sprinter" : "Story Seeker";
   return { archetype: `${adjective} ${noun}`, traits };
