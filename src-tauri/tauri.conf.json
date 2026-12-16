@@ -40,7 +40,10 @@
       "nsis",
       "msi",
       "dmg",
-      "app"
+      "app",
+      "deb",
+      "rpm",
+      "appimage"
     ],
     "createUpdaterArtifacts": true,
     "shortDescription": "Read eBooks, comics and listen to audiobooks",
@@ -77,6 +80,37 @@
           "x": 480,
           "y": 170
         }
+      }
+    },
+    "category": "Productivity",
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "gstreamer1.0-plugins-good"
+        ],
+        "recommends": [
+          "gstreamer1.0-libav",
+          "gstreamer1.0-plugins-bad",
+          "gnome-keyring"
+        ],
+        "section": "utils"
+      },
+      "rpm": {
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3",
+          "gstreamer1-plugins-good"
+        ],
+        "recommends": [
+          "gstreamer1-plugin-libav",
+          "gstreamer1-plugins-bad-free"
+        ],
+        "release": "1"
+      },
+      "appimage": {
+        "bundleMediaFramework": true
       }
     }
   },

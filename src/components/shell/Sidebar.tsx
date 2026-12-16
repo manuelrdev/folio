@@ -4,7 +4,8 @@ import {
   RefreshCw, FolderHeart,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useDismiss } from "../../hooks/useDismiss";
 import { LANGS, useT } from "../../lib/i18n";
 import { isMac, modKey } from "../../lib/platform";
 import { titlebarProps } from "../../lib/windowDrag";
@@ -80,12 +81,17 @@ export function Sidebar() {
   const scopes = useLibrary((s) => s.scopes);
   const collections = useLibrary((s) => s.collections);
   const scan = useLibrary((s) => s.scan);
-  const { current, status, check, setModal } = useUpdater();
+  const current = useUpdater((s) => s.current);
+  const status = useUpdater((s) => s.status);
+  const check = useUpdater((s) => s.check);
+  const setModal = useUpdater((s) => s.setModal);
   const openPalette = useUI((s) => s.setPalette);
   const openScopeEditor = useUI((s) => s.openScopeEditor);
   const openCollectionEditor = useUI((s) => s.openCollectionEditor);
   const go = useRouter((s) => s.go);
   const [popover, setPopover] = useState<null | "backdrop" | "lang">(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  useDismiss(popRef, () => setPopover(null), "[data-popover-toggle]", !!popover);
 
   const counts = useMemo(() => {
     const authors = new Set<string>();
@@ -107,7 +113,7 @@ export function Sidebar() {
   const ic = 17;
   return (
     <aside
-      className="relative z-20 flex h-full shrink-0 flex-col border-r border-line bg-[rgba(9,13,18,0.55)] backdrop-blur-xl transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      className="relative z-20 flex h-full shrink-0 flex-col border-r border-line chrome-bar transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
       style={{ width: collapsed ? 68 : "var(--sidebar-w)" }}
     >
       {/* header: on macOS a 32px strip for the traffic lights, then logo + title on the row beneath */}
@@ -122,7 +128,7 @@ export function Sidebar() {
           )}
           <button
             onClick={() => setSetting("sidebarCollapsed", !collapsed)}
-            className={`rounded-md p-1.5 text-ink-faint hover:bg-white/10 hover:text-ink ${isMac && !collapsed ? "absolute right-3 top-1/2 -translate-y-1/2" : ""} ${!isMac && !collapsed ? "" : ""}`}
+            className={`rounded-md p-1.5 text-ink-faint hover:bg-white/10 hover:text-ink ${isMac && !collapsed ? "absolute right-3 top-1/2 -translate-y-1/2" : ""}`}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
@@ -220,8 +226,8 @@ export function Sidebar() {
       <EnrichPill collapsed={collapsed} />
       {/* footer utility bar */}
       <div className={`relative flex shrink-0 items-center gap-1 border-t border-line px-3 py-2.5 ${collapsed ? "flex-col" : ""}`}>
-        <FooterBtn label="Backdrop" onClick={() => setPopover(popover === "backdrop" ? null : "backdrop")}><ImageIcon size={16} /></FooterBtn>
-        <FooterBtn label="Language" onClick={() => setPopover(popover === "lang" ? null : "lang")}><Globe size={16} /></FooterBtn>
+        <FooterBtn toggle label="Backdrop" onClick={() => setPopover(popover === "backdrop" ? null : "backdrop")}><ImageIcon size={16} /></FooterBtn>
+        <FooterBtn toggle label="Language" onClick={() => setPopover(popover === "lang" ? null : "lang")}><Globe size={16} /></FooterBtn>
         <FooterBtn label={t("settings")} onClick={() => go({ name: "settings" })}><Settings size={16} /></FooterBtn>
         <div className="flex-1" />
         <button
@@ -235,19 +241,28 @@ export function Sidebar() {
           </span>
           {!collapsed && <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono tabular-nums">v{current}</span>}
         </button>
-        {status === "none" && !collapsed && (
-          <span className="absolute -top-7 right-3 rounded-md bg-elevated px-2 py-1 text-[11px] text-ink-soft shadow" onAnimationEnd={() => {}}>
-            You’re up to date
-          </span>
-        )}
+        <AnimatePresence>
+          {status === "none" && !collapsed && (
+            <motion.span
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              className="absolute -top-7 right-3 rounded-md bg-elevated px-2 py-1 text-[11px] text-ink-soft shadow"
+            >
+              You’re up to date
+            </motion.span>
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
           {popover && (
             <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 6 }}
-              className="glass-strong absolute bottom-12 left-3 z-50 w-60 rounded-xl p-1.5 shadow-2xl"
+              ref={popRef}
+              initial={{ opacity: 0, y: 6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.98 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="glass-strong absolute bottom-12 left-3 z-50 w-60 origin-bottom-left rounded-xl p-1.5 shadow-2xl"
               onMouseLeave={() => setPopover(null)}
             >
               {popover === "backdrop" &&
@@ -266,9 +281,9 @@ export function Sidebar() {
   );
 }
 
-function FooterBtn({ children, label, onClick }: { children: ReactNode; label: string; onClick: () => void }) {
+function FooterBtn({ children, label, onClick, toggle }: { children: ReactNode; label: string; onClick: () => void; toggle?: boolean }) {
   return (
-    <button onClick={onClick} title={label} aria-label={label} className="rounded-md p-1.5 text-ink-faint hover:bg-white/10 hover:text-ink">
+    <button data-popover-toggle={toggle || undefined} onClick={onClick} title={label} aria-label={label} className="rounded-md p-1.5 text-ink-faint hover:bg-white/10 hover:text-ink">
       {children}
     </button>
   );

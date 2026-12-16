@@ -78,8 +78,35 @@ textarea,
 *::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 8px; }
 *::-webkit-scrollbar-track { background: transparent; }
 
+/*
+ * Translucency. Backdrop blur is the most expensive thing on screen: every blurred
+ * panel is re-filtered whenever the ambient backdrop behind it moves. WebKitGTK
+ * (Linux) has no fast path for it, so there — and in Eco Mode — panels go a bit
+ * more opaque instead and the blur is switched off.
+ */
+:root {
+  --glass-mix: 62%;
+  --glass-strong-mix: 86%;
+  --chrome-alpha: 0.55;
+}
+html[data-platform="linux"],
+html[data-eco] {
+  --glass-mix: 84%;
+  --glass-strong-mix: 95%;
+  --chrome-alpha: 0.86;
+}
+html[data-platform="linux"] *,
+html[data-platform="linux"] *::before,
+html[data-platform="linux"] *::after,
+html[data-eco] *,
+html[data-eco] *::before,
+html[data-eco] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 @utility glass {
-  background: color-mix(in srgb, var(--color-elevated) 62%, transparent);
+  background: color-mix(in srgb, var(--color-elevated) var(--glass-mix), transparent);
   border: 1px solid var(--color-line);
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
@@ -89,10 +116,17 @@ textarea,
 }
 
 @utility glass-strong {
-  background: color-mix(in srgb, var(--color-elevated) 86%, transparent);
+  background: color-mix(in srgb, var(--color-elevated) var(--glass-strong-mix), transparent);
   border: 1px solid var(--color-line-strong);
   backdrop-filter: blur(28px) saturate(150%);
   -webkit-backdrop-filter: blur(28px) saturate(150%);
+}
+
+/* translucent app chrome (sidebar, sticky headers) */
+@utility chrome-bar {
+  background: rgba(9, 13, 18, var(--chrome-alpha));
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
 }
 
 /* glass card whose top border catches the current theme glow */
@@ -119,11 +153,6 @@ textarea,
 @utility no-scrollbar {
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
-}
-
-@utility drag-region {
-  -webkit-app-region: drag;
-  app-region: drag;
 }
 
 .btn-accent {
@@ -153,39 +182,7 @@ textarea,
 .cover-card .cover-footer { opacity: 0; transform: translateY(8px); transition: opacity 220ms, transform 260ms var(--ease-out-expo); }
 .cover-card:hover .cover-footer, .cover-card:focus-within .cover-footer { opacity: 1; transform: translateY(0); }
 
-/* Backdrop animations — paused globally via [data-anim="paused"] */
-@keyframes kenburns {
-  0% { transform: scale(1.08) translate3d(0, 0, 0); }
-  50% { transform: scale(1.16) translate3d(-2%, -1.5%, 0); }
-  100% { transform: scale(1.08) translate3d(0, 0, 0); }
-}
-@keyframes blob-a {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  33% { transform: translate3d(8vw, 6vh, 0) scale(1.15); }
-  66% { transform: translate3d(-6vw, 4vh, 0) scale(0.9); }
-}
-@keyframes blob-b {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1.1); }
-  50% { transform: translate3d(-10vw, -6vh, 0) scale(0.95); }
-}
-@keyframes slow-spin { to { transform: rotate(360deg); } }
 @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
-
-.anim-kenburns { animation: kenburns 60s ease-in-out infinite; }
-.anim-blob-a { animation: blob-a 38s ease-in-out infinite; }
-.anim-blob-b { animation: blob-b 46s ease-in-out infinite; }
-.anim-spin-slow { animation: slow-spin 240s linear infinite; }
-
-[data-anim="paused"] .anim-kenburns,
-[data-anim="paused"] .anim-blob-a,
-[data-anim="paused"] .anim-blob-b,
-[data-anim="paused"] .anim-spin-slow {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .anim-kenburns, .anim-blob-a, .anim-blob-b, .anim-spin-slow { animation: none; }
-}
 
 .skeleton {
   background: linear-gradient(90deg, rgba(255,255,255,0.03), rgba(255,255,255,0.08), rgba(255,255,255,0.03));

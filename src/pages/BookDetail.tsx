@@ -147,7 +147,7 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
   return (
     <div className="pb-6">
       {/* compact top bar */}
-      <div className="sticky top-0 z-10 border-b border-line/50 bg-[rgba(9,13,18,0.55)] backdrop-blur-xl">
+      <div className="sticky top-0 z-10 border-b border-line/50 chrome-bar">
         <div className="mx-auto flex h-11 w-full max-w-[1680px] items-center gap-4 px-5">
           <button onClick={back} className="flex items-center gap-1 text-[13px] text-ink-soft hover:text-ink">
             <ChevronLeft size={16} /> {stack.length ? backLabel : "Dashboard"}
@@ -177,7 +177,7 @@ export function BookDetail({ id, initialTab }: { id: number; initialTab?: Tab })
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
               className="overflow-hidden rounded-xl"
-              style={{ boxShadow: `0 24px 60px -18px ${glow}99, 0 8px 18px -8px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.07)`, viewTransitionName: "cover-hero" } as React.CSSProperties}
+              style={{ boxShadow: `0 24px 60px -18px ${glow}99, 0 8px 18px -8px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.07)` }}
             >
               <Cover book={book} size="lg" rounded="rounded-xl" />
             </motion.div>

@@ -10,6 +10,10 @@
 //! * Junctions / symlinks are never followed (Windows `Documents` contains legacy
 //!   junctions such as `My Music` that loop or deny access).
 //! * Disk work runs on a dedicated 2-thread pool, never on the UI thread.
+//!
+//! Linux: mounted media (`/media`, `/run/media`, `/mnt`) and network / FUSE file
+//! systems are polled too; inotify only sees local changes and its per-user watch
+//! limit is easy to exhaust with a recursive watch on a large drive.
 use crate::covers::CoverCache;
 use crate::db::Db;
 use crate::enrich::Enricher;
@@ -134,7 +138,39 @@ pub fn watch_refusal(root: &Path) -> Option<&'static str> {
             return Some("external drive");
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        // removable / mounted media: inotify can't see changes made by other machines,
+        // and a recursive watch on a big drive can exhaust the per-user inotify limit
+        if ["/media", "/run/media", "/mnt"].iter().any(|m| canon.starts_with(m)) {
+            return Some("external or mounted drive");
+        }
+        if is_network_fs(&canon) {
+            return Some("network drive");
+        }
+    }
     None
+}
+
+/// Is `path` on a network / FUSE file system (NFS, SMB, sshfs, rclone…)? inotify
+/// only reports local changes there, so such folders are polled instead.
+#[cfg(target_os = "linux")]
+fn is_network_fs(path: &Path) -> bool {
+    let Ok(mounts) = std::fs::read_to_string("/proc/self/mounts") else { return false };
+    // the longest mount point that contains `path` decides
+    let mut best: Option<(usize, &str)> = None;
+    for line in mounts.lines() {
+        let mut it = line.split_whitespace();
+        let (Some(_), Some(dir), Some(fs)) = (it.next(), it.next(), it.next()) else { continue };
+        let dir = dir.replace("\\040", " ");
+        if path.starts_with(&dir) && best.map_or(true, |(len, _)| dir.len() > len) {
+            best = Some((dir.len(), fs));
+        }
+    }
+    best.is_some_and(|(_, fs)| {
+        matches!(fs, "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "9p" | "afs" | "ceph" | "glusterfs" | "davfs")
+            || fs.starts_with("fuse.") && fs != "fuse.portal"
+    })
 }
 
 /// Walk a root folder and turn files/folders into library "units".
@@ -676,7 +712,14 @@ impl Scanner {
                     watching += 1;
                     status.push(WatchStatus { path: r.clone(), mode: "watch".into(), reason: None });
                 }
-                Some(Err(e)) => status.push(WatchStatus { path: r.clone(), mode: "poll".into(), reason: Some(e.to_string()) }),
+                Some(Err(e)) => {
+                    // a recursive watch can fail half-way (e.g. the inotify watch limit on
+                    // Linux): drop whatever part of it was registered
+                    if let Some(w) = watcher.as_mut() {
+                        let _ = w.unwatch(p);
+                    }
+                    status.push(WatchStatus { path: r.clone(), mode: "poll".into(), reason: Some(e.to_string()) })
+                }
                 None => status.push(WatchStatus { path: r.clone(), mode: "poll".into(), reason: Some("watcher unavailable".into()) }),
             }
         }

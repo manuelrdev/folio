@@ -44,8 +44,49 @@ fn app_paths(app: tauri::AppHandle, state: tauri::State<AppState>) -> AppPaths {
     }
 }
 
+/// The package manager that owns this installation's updates, when the in-app
+/// updater can't install them itself (Arch/CachyOS: our PKGBUILD repackages the
+/// `.deb`, so the updater would wrongly reach for `dpkg`).
+#[tauri::command]
+fn managed_updates() -> Option<&'static str> {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("APPIMAGE").is_some() {
+            return None;
+        }
+        let exe = std::env::current_exe().ok()?;
+        let pacman = exe.starts_with("/usr")
+            && std::fs::read_dir("/var/lib/pacman/local")
+                .ok()?
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("folio-bin-"));
+        if pacman {
+            return Some("pacman");
+        }
+    }
+    None
+}
+
+/// Must run before the WebView starts.
+#[cfg(target_os = "linux")]
+fn linux_webview_env() {
+    // WebKitGTK's DMA-BUF renderer gives a blank window or "Error 71 (Protocol error)"
+    // on the proprietary NVIDIA driver. Other GPUs keep the faster DMA-BUF path.
+    // Set FOLIO_KEEP_DMABUF=1 to opt out on drivers where it works.
+    let nvidia = std::path::Path::new("/proc/driver/nvidia/version").exists();
+    if nvidia
+        && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && std::env::var_os("FOLIO_KEEP_DMABUF").is_none()
+    {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    linux_webview_env();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -64,7 +105,8 @@ pub fn run() {
             let scanner = scanner::Scanner::new(app.handle().clone(), db.clone(), covers.clone());
             let pages = pages::Pages::new(db.clone(), cache_dir.join("extract"));
             // All app data lives in the OS app-data / cache dirs
-            // (%APPDATA% / %LOCALAPPDATA% on Windows, ~/Library on macOS),
+            // (%APPDATA% / %LOCALAPPDATA% on Windows, ~/Library on macOS,
+            // ~/.local/share and ~/.cache on Linux),
             // never in Documents or next to the user's books.
             let enricher = enrich::Enricher::new(app.handle().clone(), db.clone(), covers.clone(), data_dir.join("metadata"));
             let sync = sync::SyncEngine::new(app.handle().clone(), db.clone());
@@ -94,6 +136,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_paths,
+            managed_updates,
             commands::get_library,
             commands::get_book,
             commands::update_book,

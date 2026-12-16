@@ -3,8 +3,10 @@ import { fmtBytes } from "../../lib/format";
 import { useUpdater } from "../../store/updater";
 import { Modal } from "../common/ui";
 
+const INSTALL_SCRIPT = "https://raw.githubusercontent.com/manuelrdev/folio/main/scripts/install-linux.sh";
+
 export function UpdateModal() {
-  const { modalOpen, setModal, update, status, downloaded, total, install, error, current } = useUpdater();
+  const { modalOpen, setModal, update, status, downloaded, total, install, error, current, managedBy } = useUpdater();
   const pct = total > 0 ? downloaded / total : 0;
   const busy = status === "downloading" || status === "ready";
   return (
@@ -37,14 +39,24 @@ export function UpdateModal() {
         </div>
       )}
       {status === "error" && error && <p className="mt-4 text-sm text-rose-400">{error}</p>}
+      {managedBy === "pacman" && (
+        <div className="mt-5 rounded-xl border border-line bg-black/20 p-4 text-[13px] text-ink-soft">
+          Folio was installed with pacman. Update it the same way:
+          <code className="selectable mt-2 block rounded-lg bg-black/40 px-3 py-2 font-mono text-[12px] text-ink">
+            curl -fsSL {INSTALL_SCRIPT} | bash
+          </code>
+        </div>
+      )}
       <div className="mt-6 flex justify-end gap-2">
         <button disabled={busy} onClick={() => setModal(false)} className="btn-ghost rounded-xl px-4 py-2 text-sm disabled:opacity-40">
-          Later
+          {managedBy ? "Close" : "Later"}
         </button>
-        <button disabled={busy} onClick={install} className="btn-accent flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-60">
-          {busy ? <RefreshCw size={15} className="animate-spin" /> : <Download size={15} />}
-          Install &amp; Restart
-        </button>
+        {!managedBy && (
+          <button disabled={busy} onClick={install} className="btn-accent flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-60">
+            {busy ? <RefreshCw size={15} className="animate-spin" /> : <Download size={15} />}
+            Install &amp; Restart
+          </button>
+        )}
       </div>
     </Modal>
   );

@@ -146,7 +146,7 @@ export function SettingsPage() {
         <Row label="Tint theme on hover" hint="Preview a book’s colours when hovering its cover">
           <Toggle checked={s.hoverTint} onChange={(v) => s.set("hoverTint", v)} />
         </Row>
-        <Row label="Reduced Motion / Eco Mode" hint="Pause all background animation to save battery">
+        <Row label="Reduced Motion / Eco Mode" hint="Pause background animation and turn off translucency blur to save battery and GPU">
           <Toggle checked={s.ecoMode} onChange={(v) => s.set("ecoMode", v)} />
         </Row>
         <Row label="Language">

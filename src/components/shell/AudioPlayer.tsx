@@ -4,10 +4,11 @@ import {
 import { titlebarProps } from "../../lib/windowDrag";
 import { isMac } from "../../lib/platform";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { fmtClock } from "../../lib/format";
 import type { Bookmark as BM } from "../../lib/types";
+import { useDismiss } from "../../hooks/useDismiss";
 import { usePlayer } from "../../store/player";
 import { useTheme } from "../../store/theme";
 import { useUI } from "../../store/ui";
@@ -50,15 +51,23 @@ function SleepMenu({ onClose }: { onClose: () => void }) {
   const setSleep = usePlayer((s) => s.setSleep);
   const sleep = usePlayer((s) => s.sleep);
   const opts: [string, number | "chapter" | null][] = [["Off", null], ["5 min", 5], ["15 min", 15], ["30 min", 30], ["45 min", 45], ["1 hour", 60], ["End of chapter", "chapter"]];
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(ref, onClose, "[data-sleep-toggle]");
   return (
-    <div className="glass-strong absolute bottom-12 right-0 z-10 w-44 rounded-xl p-1.5 shadow-2xl" onMouseLeave={onClose}>
+    <motion.div
+      ref={ref}
+      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+      className="glass-strong absolute bottom-12 right-0 z-10 w-44 origin-bottom-right rounded-xl p-1.5 shadow-2xl"
+    >
       {opts.map(([label, v]) => (
         <button key={label} onClick={() => { setSleep(v); onClose(); }}
           className={`block w-full rounded-lg px-3 py-1.5 text-left text-[13px] hover:bg-white/10 ${(v === null && !sleep) || (v === "chapter" && sleep?.kind === "chapter") ? "text-accent" : ""}`}>
           {label}
         </button>
       ))}
-    </div>
+    </motion.div>
   );
 }
 
@@ -68,6 +77,9 @@ export function AudioPlayer() {
   const [showChapters, setShowChapters] = useState(false);
   const [bookmarks, setBookmarks] = useState<BM[]>([]);
   const toast = useUI((s) => s.showToast);
+  const closeSleep = useCallback(() => setShowSleep(false), []);
+  // the mini and full-screen players share this menu state: never carry it across
+  useEffect(() => setShowSleep(false), [p.expanded]);
   const chIdx = p.chapterIndex();
   const chapter = p.chapters[chIdx];
   const chEnd = p.chapters[chIdx + 1]?.start ?? p.total;
@@ -81,18 +93,19 @@ export function AudioPlayer() {
     if (p.book) api.listBookmarks(p.book.id).then(setBookmarks).catch(() => {});
   }, [p.book]);
 
-  // global media shortcuts while not typing
+  // global media shortcuts while not typing (registered once, not on every position tick)
+  const hasBook = !!p.book;
   useEffect(() => {
-    if (!p.book) return;
+    if (!hasBook) return;
     const k = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || document.querySelector("[data-reader-open]")) return;
-      if (e.code === "Space" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); p.toggle(); }
-      if (e.key === "MediaPlayPause") p.toggle();
+      if (e.code === "Space" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); usePlayer.getState().toggle(); }
+      if (e.key === "MediaPlayPause") usePlayer.getState().toggle();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [p]);
+  }, [hasBook]);
 
   if (!p.book) return null;
 
@@ -125,17 +138,18 @@ export function AudioPlayer() {
     </div>
   );
 
-  const extras = (
+  /** `full`: rendered in the full-screen player (the mini player stays mounted underneath it) */
+  const extras = (full: boolean) => (
     <div className="relative flex items-center gap-1">
       <select value={p.rate} onChange={(e) => p.setRate(parseFloat(e.target.value))}
         className="rounded-lg bg-white/[0.06] px-2 py-1 text-xs tabular-nums outline-none hover:bg-white/10" aria-label="Playback speed">
         {RATES.map((r) => <option key={r} value={r} className="bg-elevated">{r}×</option>)}
       </select>
-      <button onClick={() => setShowSleep(!showSleep)} className={`flex items-center gap-1 rounded-lg p-2 hover:bg-white/10 ${p.sleep ? "text-accent" : "text-ink-soft"}`} aria-label="Sleep timer">
+      <button data-sleep-toggle onClick={() => setShowSleep(!showSleep)} className={`flex items-center gap-1 rounded-lg p-2 hover:bg-white/10 ${p.sleep ? "text-accent" : "text-ink-soft"}`} aria-label="Sleep timer">
         <Moon size={16} />{sleepLabel && <span className="text-[10px]">{sleepLabel}</span>}
       </button>
       <button onClick={addBookmark} className="rounded-lg p-2 text-ink-soft hover:bg-white/10 hover:text-ink" aria-label="Add bookmark"><Bookmark size={16} /></button>
-      {showSleep && <SleepMenu onClose={() => setShowSleep(false)} />}
+      {showSleep && full === p.expanded && <SleepMenu onClose={closeSleep} />}
     </div>
   );
 
@@ -166,7 +180,7 @@ export function AudioPlayer() {
           </div>
         </div>
         <div className="flex w-[280px] items-center justify-end gap-1">
-          {extras}
+          {extras(false)}
           <button onClick={p.close} className="rounded-lg p-2 text-ink-faint hover:bg-white/10 hover:text-ink" aria-label="Close player"><X size={16} /></button>
         </div>
       </motion.div>
@@ -183,7 +197,8 @@ export function AudioPlayer() {
           >
             {/* cover-matched dynamic background */}
             <div className="pointer-events-none absolute inset-0">
-              <div className="absolute inset-0 scale-125 opacity-60 blur-[90px]" style={{ background: `radial-gradient(60% 50% at 30% 30%, var(--theme-glow-1), transparent 70%), radial-gradient(50% 50% at 75% 70%, var(--theme-glow-2), transparent 70%)` }} />
+              {/* wide, multi-stop gradients are already soft: no blur filter needed */}
+              <div className="absolute inset-0 opacity-60" style={{ background: `radial-gradient(75% 65% at 30% 30%, var(--theme-glow-1), color-mix(in srgb, var(--theme-glow-1) 35%, transparent) 40%, transparent 75%), radial-gradient(65% 65% at 75% 70%, var(--theme-glow-2), color-mix(in srgb, var(--theme-glow-2) 35%, transparent) 40%, transparent 75%)` }} />
               <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/30 to-[#090d12]" />
             </div>
             <div {...titlebarProps} className={`relative flex h-14 items-center justify-between px-6 ${isMac ? "pl-[84px]" : ""}`}>
@@ -214,7 +229,7 @@ export function AudioPlayer() {
                   </div>
                 </div>
                 {controls(true)}
-                {extras}
+                {extras(true)}
               </div>
               <AnimatePresence>
                 {showChapters && (

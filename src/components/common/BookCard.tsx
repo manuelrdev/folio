@@ -39,7 +39,6 @@ export const BookCard = memo(function BookCard({ book, width, showMeta = true }:
         onClick={() => go({ name: "book", id: book.id })}
         onKeyDown={(e) => e.key === "Enter" && go({ name: "book", id: book.id })}
         className="cover-card relative cursor-pointer overflow-hidden rounded-xl shadow-[0_12px_30px_-14px_rgba(0,0,0,0.8)] outline-none ring-accent/60 focus-visible:ring-2"
-        style={{ viewTransitionName: `cover-${book.id}` } as React.CSSProperties}
       >
         <Cover book={book} rounded="rounded-xl" />
         {book.progress > 0 && book.progress < 1 && (
@@ -48,11 +47,11 @@ export const BookCard = memo(function BookCard({ book, width, showMeta = true }:
           </div>
         )}
         {book.status === "completed" && (
-          <div className="absolute right-2 top-2 rounded-full bg-black/55 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-accent backdrop-blur">
+          <div className="absolute right-2 top-2 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-accent">
             Read
           </div>
         )}
-        <div className="cover-footer absolute inset-x-0 bottom-0 border-t border-white/10 bg-black/45 p-2.5 backdrop-blur-md">
+        <div className="cover-footer absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/75 to-black/45 p-2.5 pt-4">
           <div className="mb-1 flex items-center gap-1">
             {book.formats.slice(0, 2).map((f) => (
               <span key={f} className="rounded bg-white/15 px-1 py-px text-[9px] font-bold uppercase tracking-wider text-white/85">

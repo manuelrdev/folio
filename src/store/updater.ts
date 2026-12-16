@@ -6,6 +6,8 @@ type Status = "idle" | "checking" | "available" | "none" | "downloading" | "read
 
 interface UpdaterState {
   current: string;
+  /** set when a system package manager owns updates (e.g. "pacman" on Arch / CachyOS) */
+  managedBy: string | null;
   status: Status;
   update: Update | null;
   downloaded: number;
@@ -19,7 +21,8 @@ interface UpdaterState {
 }
 
 export const useUpdater = create<UpdaterState>((set, get) => ({
-  current: "0.2.3",
+  current: __APP_VERSION__,
+  managedBy: null,
   status: "idle",
   update: null,
   downloaded: 0,
@@ -28,8 +31,9 @@ export const useUpdater = create<UpdaterState>((set, get) => ({
   modalOpen: false,
   init: async () => {
     if (!isTauri) return;
-    const { getVersion } = await import("@tauri-apps/api/app");
-    set({ current: await getVersion() });
+    const [{ getVersion }, { invoke }] = await Promise.all([import("@tauri-apps/api/app"), import("@tauri-apps/api/core")]);
+    const [current, managedBy] = await Promise.all([getVersion(), invoke<string | null>("managed_updates").catch(() => null)]);
+    set({ current, managedBy });
   },
   check: async (manual = false) => {
     if (get().status === "checking" || get().status === "downloading") return;

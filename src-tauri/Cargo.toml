@@ -46,7 +46,8 @@ lopdf = { version = "0.48", default-features = false }
 ureq = { version = "2", features = ["json"] }
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
-keyring = { version = "3", features = ["apple-native", "windows-native"] }
+# Linux: the freedesktop Secret Service (GNOME Keyring, KWallet, KeePassXC…) over D-Bus
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

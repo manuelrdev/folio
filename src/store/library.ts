@@ -16,8 +16,8 @@ interface LibraryState {
   refreshScopes: () => Promise<void>;
   refreshStats: () => Promise<void>;
   patchBook: (id: number, patch: Partial<Book>) => void;
-  /** replace (or add) one book from a `book:updated` event */
-  upsertBook: (b: Book) => void;
+  /** replace (or add) books, e.g. from `book:updated` events */
+  upsertBooks: (updates: Book[]) => void;
 }
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -41,9 +41,16 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   refreshCollections: async () => set({ collections: await api.listCollections() }),
   refreshScopes: async () => set({ scopes: await api.listScopes() }),
   refreshStats: async () => set({ stats: await api.getStats() }),
-  upsertBook: (b) => {
-    const cur = get().books;
-    const books = cur.some((x) => x.id === b.id) ? cur.map((x) => (x.id === b.id ? b : x)) : [b, ...cur];
+  upsertBooks: (updates) => {
+    if (!updates.length) return;
+    const pending = new Map(updates.map((b) => [b.id, b]));
+    const books = get().books.map((x) => {
+      const b = pending.get(x.id);
+      if (!b) return x;
+      pending.delete(x.id);
+      return b;
+    });
+    books.unshift(...pending.values());
     set({ books, byId: new Map(books.map((x) => [x.id, x])) });
   },
   patchBook: (id, patch) => {
@@ -51,6 +58,23 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     set({ books, byId: new Map(books.map((b) => [b.id, b])) });
   },
 }));
+
+/**
+ * Background enrichment emits one `book:updated` per book; applying them one by
+ * one would rebuild the library (and re-render every view of it) hundreds of
+ * times. Batch them into one update every 300 ms instead.
+ */
+let pendingBooks: Book[] = [];
+let bookTimer: ReturnType<typeof setTimeout> | null = null;
+export function queueBookUpdate(b: Book) {
+  pendingBooks.push(b);
+  bookTimer ??= setTimeout(() => {
+    bookTimer = null;
+    const batch = pendingBooks;
+    pendingBooks = [];
+    useLibrary.getState().upsertBooks(batch);
+  }, 300);
+}
 
 /** Coalesce bursts of `library-changed` events from the scanner. */
 export function scheduleLibraryRefresh() {

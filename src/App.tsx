@@ -2,7 +2,7 @@ import { queueMissingPdfCovers } from "./lib/pdfCovers";
 import { useEnrich } from "./store/enrich";
 import type { Book } from "./lib/types";
 import { titlebarProps } from "./lib/windowDrag";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { AmbientBackdrop } from "./components/backdrop/AmbientBackdrop";
 import { ScrollContext } from "./components/common/ScrollContext";
@@ -23,7 +23,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { StatsPage } from "./pages/StatsPage";
 import { ReaderHost } from "./readers/ReaderHost";
 import { useActivity } from "./store/activity";
-import { scheduleLibraryRefresh, useLibrary } from "./store/library";
+import { queueBookUpdate, scheduleLibraryRefresh, useLibrary } from "./store/library";
 import { usePlayer } from "./store/player";
 import { useReader } from "./store/reader";
 import { routeKey, useRouter, type Route } from "./store/router";
@@ -56,6 +56,7 @@ export default function App() {
   const hasPlayer = usePlayer((s) => !!s.book);
   const readerOpen = useReader((s) => !!s.open);
   const toast = useUI((s) => s.toast);
+  const eco = useSettings((s) => s.ecoMode);
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
 
   // boot
@@ -101,7 +102,7 @@ export default function App() {
         const win = getCurrentWindow();
         cleanups.push(await listen("library-changed", () => scheduleLibraryRefresh()));
         // one book finished enriching (cover / metadata): update it in place, live
-        cleanups.push(await listen<Book>("book:updated", (e) => useLibrary.getState().upsertBook(e.payload)));
+        cleanups.push(await listen<Book>("book:updated", (e) => queueBookUpdate(e.payload)));
         cleanups.push(await listen<{ done: number; total: number; current: string | null }>("enrich-progress", (e) =>
           useEnrich.getState().setMeta(e.payload.total && e.payload.current ? e.payload : { done: 0, total: 0, current: null })));
         cleanups.push(await listen<ScanProgress>("scan-progress", (e) => {
@@ -118,6 +119,12 @@ export default function App() {
     return () => cleanups.forEach((c) => c());
   }, []);
 
+  // Eco Mode also drops the translucency blur (see index.css)
+  useEffect(() => {
+    if (eco) document.documentElement.dataset.eco = "";
+    else delete document.documentElement.dataset.eco;
+  }, [eco]);
+
   // adaptive theme: morph CSS variables whenever the focused palette changes
   useEffect(() => {
     applyThemeVars(palette);
@@ -126,12 +133,12 @@ export default function App() {
   // refresh stats when returning to the dashboard
   useEffect(() => {
     if (route.name === "dashboard") useLibrary.getState().refreshStats();
-    scrollEl?.scrollTo({ top: 0 });
-  }, [route, scrollEl]);
+  }, [route]);
 
   const intensity = route.name === "dashboard" ? 1 : route.name === "book" ? 0.7 : 0.35;
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="flex h-full w-full flex-col" data-reader-open={readerOpen || undefined}>
       <AmbientBackdrop intensity={intensity} />
       <div className="flex min-h-0 flex-1">
@@ -139,13 +146,14 @@ export default function App() {
         <main ref={setScrollEl} className="relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
           <div {...titlebarProps} className="absolute inset-x-0 top-0 z-0 h-10" />
           <ScrollContext.Provider value={scrollEl}>
-            <AnimatePresence mode="wait" initial={false}>
+            {/* quick fade-out, then the new page rises in; scroll resets between the two
+                so the outgoing page never jumps */}
+            <AnimatePresence mode="wait" initial={false} onExitComplete={() => scrollEl?.scrollTo({ top: 0 })}>
               <motion.div
                 key={routeKey(route)}
-                initial={{ opacity: 0, y: 8, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } }}
+                exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeIn" } }}
                 className="relative z-[1] min-h-full"
               >
                 <Page route={route} />
@@ -174,5 +182,6 @@ export default function App() {
         )}
       </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 }

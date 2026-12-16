@@ -150,7 +150,17 @@ fn http() -> ureq::Agent {
 }
 
 fn keyring() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|e| e.to_string())
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(keyring_err)
+}
+
+fn keyring_err(e: keyring::Error) -> String {
+    if cfg!(target_os = "linux") && matches!(e, keyring::Error::PlatformFailure(_) | keyring::Error::NoStorageAccess(_)) {
+        return format!(
+            "No system keyring is available to store the token ({e}). Install and unlock GNOME Keyring or KWallet \
+             (any freedesktop Secret Service provider works), then try again."
+        );
+    }
+    e.to_string()
 }
 
 pub fn gist_token() -> Option<String> {
@@ -255,7 +265,7 @@ impl SyncEngine {
                 let t = t.trim().to_string();
                 // validate before saving
                 gh(http().get("https://api.github.com/gists?per_page=1"), &t).call().map_err(gh_err)?;
-                entry.set_password(&t).map_err(|e| e.to_string())?;
+                entry.set_password(&t).map_err(keyring_err)?;
             }
             None => {
                 let _ = entry.delete_credential();

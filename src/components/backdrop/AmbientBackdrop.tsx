@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { useAnimationsActive } from "../../hooks/useAnimationsActive";
+import { ambientClock } from "../../lib/ambientClock";
 import { fileSrc } from "../../lib/platform";
 import { useSettings, type PictureId } from "../../store/settings";
 import { StarCanvas } from "./StarCanvas";
@@ -21,16 +23,87 @@ interface Props {
   intensity: number;
 }
 
+const TAU = Math.PI * 2;
+/** smooth 0 → 1 → 0 over `period` ms */
+const wave = (t: number, period: number) => (1 - Math.cos((t / period) * TAU)) / 2;
+const sin = (t: number, period: number) => Math.sin((t / period) * TAU);
+
+/**
+ * Moves an element with the shared ambient clock: `fn(elapsedMs)` returns its
+ * transform. Runs in lockstep with the star canvas, so each tick composites once.
+ */
+function useAmbientTransform<T extends HTMLElement>(fn: (t: number) => string) {
+  const ref = useRef<T>(null);
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  useEffect(
+    () =>
+      ambientClock.subscribe((t) => {
+        if (ref.current) ref.current.style.transform = fnRef.current(t);
+      }),
+    [],
+  );
+  return ref;
+}
+
+/** Soft colour pool: fades out inside its own box, so it needs no (very costly) blur filter. */
+const pool = (color: string) => `radial-gradient(closest-side, ${color}, color-mix(in srgb, ${color} 45%, transparent) 45%, transparent)`;
+
+function Galaxy() {
+  const spin = useAmbientTransform<HTMLImageElement>((t) => `rotate(${((t / 240_000) * 360) % 360}deg)`);
+  return (
+    <div className="absolute left-1/2 top-[38%] h-[190vmax] w-[190vmax] -translate-x-1/2 -translate-y-1/2">
+      <img
+        ref={spin}
+        src={galaxy}
+        alt=""
+        className="absolute inset-[22%] h-[56%] w-[56%] object-cover opacity-90 will-change-transform"
+        style={{ maskImage: "radial-gradient(circle, #000 35%, transparent 70%)", WebkitMaskImage: "radial-gradient(circle, #000 35%, transparent 70%)" }}
+      />
+    </div>
+  );
+}
+
+function Aurora() {
+  const a = useAmbientTransform<HTMLDivElement>(
+    (t) => `translate3d(${7 * sin(t, 38_000)}vw, ${5 * sin(t, 27_000)}vh, 0) scale(${1.02 + 0.12 * sin(t, 33_000)})`,
+  );
+  const b = useAmbientTransform<HTMLDivElement>(
+    (t) => `translate3d(${-10 * wave(t, 46_000)}vw, ${-6 * wave(t, 46_000)}vh, 0) scale(${1.1 - 0.15 * wave(t, 46_000)})`,
+  );
+  const c = useAmbientTransform<HTMLDivElement>(
+    (t) => `translate3d(${-6 * sin(t + 12_000, 38_000)}vw, ${4 * sin(t + 12_000, 29_000)}vh, 0) scale(${1 + 0.1 * sin(t, 41_000)})`,
+  );
+  return (
+    <>
+      <div className="absolute inset-0 bg-[#070a10]" />
+      <div ref={a} className="absolute -left-[20%] -top-[35%] h-[100vh] w-[80vw] opacity-60 will-change-transform" style={{ background: pool("var(--theme-glow-1)") }} />
+      <div ref={b} className="absolute right-[-25%] top-[-25%] h-[110vh] w-[75vw] opacity-50 will-change-transform" style={{ background: pool("var(--theme-glow-2)") }} />
+      <div ref={c} className="absolute bottom-[-45%] left-[15%] h-[100vh] w-[80vw] opacity-40 will-change-transform" style={{ background: pool("#7c3aed") }} />
+    </>
+  );
+}
+
+function Picture({ src }: { src: string | undefined }) {
+  const kenBurns = useAmbientTransform<HTMLImageElement>((t) => {
+    const p = wave(t, 60_000);
+    return `scale(${1.08 + 0.08 * p}) translate3d(${-2 * p}%, ${-1.5 * p}%, 0)`;
+  });
+  return <img ref={kenBurns} src={src} alt="" className="absolute inset-0 h-full w-full object-cover will-change-transform" />;
+}
+
 /**
  * Layered ambient background:
- *   base → preset scene (image / CSS mesh) → capped-FPS canvas → theme light spill → vignette
- * Only `transform` / `opacity` animate; everything pauses when the window is inactive.
+ *   base → preset scene (image / colour pools) → star canvas → theme light spill → vignette
+ * Everything moves on the shared ambient clock (capped fps, transforms only) and
+ * freezes when the window is in the background, a reader is open, or in Eco Mode.
  */
 export function AmbientBackdrop({ intensity }: Props) {
   const preset = useSettings((s) => s.backdrop);
   const picture = useSettings((s) => s.picture);
   const custom = useSettings((s) => s.customBackdrop);
   const active = useAnimationsActive();
+  useEffect(() => ambientClock.setRunning(active), [active]);
 
   const pictureSrc =
     picture === "custom" && custom ? fileSrc(custom) : PICTURES[picture === "custom" ? "galaxy" : picture].src;
@@ -38,26 +111,18 @@ export function AmbientBackdrop({ intensity }: Props) {
   return (
     <div
       className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-base"
-      data-anim={active ? "running" : "paused"}
       aria-hidden
     >
       <div className="absolute inset-0 transition-opacity duration-700" style={{ opacity: 0.25 + intensity * 0.75 }}>
         {preset === "galaxy" && (
           <>
-            <div className="absolute left-1/2 top-[38%] h-[190vmax] w-[190vmax] -translate-x-1/2 -translate-y-1/2">
-              <img
-                src={galaxy}
-                alt=""
-                className="anim-spin-slow absolute inset-[22%] h-[56%] w-[56%] object-cover opacity-90"
-                style={{ maskImage: "radial-gradient(circle, #000 35%, transparent 70%)", WebkitMaskImage: "radial-gradient(circle, #000 35%, transparent 70%)" }}
-              />
-            </div>
+            <Galaxy />
             {/* theme re-tint of the galaxy arms */}
             <div
               className="absolute inset-0 mix-blend-color opacity-60"
               style={{ background: "radial-gradient(60% 55% at 60% 40%, var(--theme-glow-1), transparent 70%)" }}
             />
-            <StarCanvas mode="twinkle" active={active} density={0.7} />
+            <StarCanvas mode="twinkle" density={0.7} />
           </>
         )}
 
@@ -67,28 +132,20 @@ export function AmbientBackdrop({ intensity }: Props) {
               className="absolute inset-0"
               style={{ background: "radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--theme-surface-tint) 80%, #0b1322), #070a0f 70%)" }}
             />
-            <StarCanvas mode="constellation" active={active} />
+            <StarCanvas mode="constellation" />
           </>
         )}
 
         {preset === "aurora" && (
           <>
-            <div className="absolute inset-0 bg-[#070a10]" />
-            <div className="absolute inset-0 blur-[80px] will-change-transform">
-              <div className="anim-blob-a absolute -left-[10%] -top-[20%] h-[70vh] w-[60vw] rounded-full opacity-55"
-                style={{ background: "radial-gradient(circle, var(--theme-glow-1), transparent 65%)" }} />
-              <div className="anim-blob-b absolute right-[-15%] top-[-10%] h-[80vh] w-[55vw] rounded-full opacity-45"
-                style={{ background: "radial-gradient(circle, var(--theme-glow-2), transparent 65%)" }} />
-              <div className="anim-blob-a absolute bottom-[-30%] left-[25%] h-[70vh] w-[60vw] rounded-full opacity-35 [animation-delay:-12s]"
-                style={{ background: "radial-gradient(circle, #7c3aed, transparent 65%)" }} />
-            </div>
-            <StarCanvas mode="twinkle" active={active} density={0.35} />
+            <Aurora />
+            <StarCanvas mode="twinkle" density={0.35} />
           </>
         )}
 
         {preset === "picture" && (
           <>
-            <img src={pictureSrc} alt="" className="anim-kenburns absolute inset-0 h-full w-full object-cover" />
+            <Picture src={pictureSrc} />
             <div className="absolute inset-0 mix-blend-soft-light opacity-50"
               style={{ background: "radial-gradient(70% 60% at 50% 20%, var(--theme-glow-1), transparent 70%)" }} />
           </>
