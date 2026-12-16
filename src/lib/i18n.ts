@@ -2,7 +2,7 @@ import { useSettings } from "../store/settings";
 
 const dict = {
   en: {
-    dashboard: "Dashboard", explore: "Explore", authors: "Authors", genres: "Genres", series: "Series",
+    dashboard: "Dashboard", explore: "Explore", authors: "Authors", genres: "Genres", series: "Series", publishers: "Publishers",
     libraries: "Libraries", audiobooks: "Audiobooks", books: "Books", comics: "Comics & Manga", multi: "Multi-Format",
     scopes: "Smart Scopes", collections: "Collections", reading: "Reading", statistics: "Statistics",
     history: "History", achievements: "Achievements", settings: "Settings", search: "Search",
@@ -11,7 +11,7 @@ const dict = {
     continueReading: "Continue Reading", read: "Read", listen: "Listen", checkUpdates: "Check for Updates",
   },
   es: {
-    dashboard: "Inicio", explore: "Explorar", authors: "Autores", genres: "Géneros", series: "Series",
+    dashboard: "Inicio", explore: "Explorar", authors: "Autores", genres: "Géneros", series: "Series", publishers: "Editoriales",
     libraries: "Bibliotecas", audiobooks: "Audiolibros", books: "Libros", comics: "Cómics y Manga", multi: "Multiformato",
     scopes: "Estantes inteligentes", collections: "Colecciones", reading: "Lectura", statistics: "Estadísticas",
     history: "Historial", achievements: "Logros", settings: "Ajustes", search: "Buscar",
@@ -20,7 +20,7 @@ const dict = {
     continueReading: "Seguir leyendo", read: "Leer", listen: "Escuchar", checkUpdates: "Buscar actualizaciones",
   },
   pt: {
-    dashboard: "Início", explore: "Explorar", authors: "Autores", genres: "Gêneros", series: "Séries",
+    dashboard: "Início", explore: "Explorar", authors: "Autores", genres: "Gêneros", series: "Séries", publishers: "Editoras",
     libraries: "Bibliotecas", audiobooks: "Audiolivros", books: "Livros", comics: "Quadrinhos e Mangá", multi: "Multiformato",
     scopes: "Estantes inteligentes", collections: "Coleções", reading: "Leitura", statistics: "Estatísticas",
     history: "Histórico", achievements: "Conquistas", settings: "Configurações", search: "Buscar",
@@ -29,7 +29,7 @@ const dict = {
     continueReading: "Continuar lendo", read: "Ler", listen: "Ouvir", checkUpdates: "Verificar atualizações",
   },
   fr: {
-    dashboard: "Accueil", explore: "Explorer", authors: "Auteurs", genres: "Genres", series: "Séries",
+    dashboard: "Accueil", explore: "Explorer", authors: "Auteurs", genres: "Genres", series: "Séries", publishers: "Éditeurs",
     libraries: "Bibliothèques", audiobooks: "Livres audio", books: "Livres", comics: "BD et Manga", multi: "Multiformat",
     scopes: "Étagères intelligentes", collections: "Collections", reading: "Lecture", statistics: "Statistiques",
     history: "Historique", achievements: "Succès", settings: "Réglages", search: "Rechercher",
@@ -38,7 +38,7 @@ const dict = {
     continueReading: "Reprendre la lecture", read: "Lire", listen: "Écouter", checkUpdates: "Rechercher des mises à jour",
   },
   de: {
-    dashboard: "Übersicht", explore: "Entdecken", authors: "Autoren", genres: "Genres", series: "Reihen",
+    dashboard: "Übersicht", explore: "Entdecken", authors: "Autoren", genres: "Genres", series: "Reihen", publishers: "Verlage",
     libraries: "Bibliotheken", audiobooks: "Hörbücher", books: "Bücher", comics: "Comics & Manga", multi: "Mehrformat",
     scopes: "Smarte Regale", collections: "Sammlungen", reading: "Lesen", statistics: "Statistiken",
     history: "Verlauf", achievements: "Erfolge", settings: "Einstellungen", search: "Suchen",

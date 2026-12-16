@@ -13,11 +13,17 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return tauriInvoke<T>(cmd, args);
 }
 
+export type GroupKind = "genre" | "series" | "publisher";
+
 export const api = {
   appPaths: () => invoke<{ dataDir: string; coverDir: string; metadataDir: string }>("app_paths"),
   getLibrary: () => invoke<Book[]>("get_library"),
   getBook: (id: number) => invoke<BookDetail>("get_book", { id }),
   updateBook: (id: number, patch: Record<string, unknown>) => invoke<void>("update_book", { id, patch }),
+  canonicalGenres: () => invoke<string[]>("canonical_genres"),
+  /** rename a genre / series / publisher everywhere; renaming onto an existing name merges */
+  renameGroup: (kind: GroupKind, from: string, to: string) => invoke<number>("rename_group", { kind, from, to }),
+  assignGroup: (kind: GroupKind, ids: number[], value: string) => invoke<void>("assign_group", { kind, ids, value }),
   saveProgress: (fileId: number, progress: number, location: string | null) =>
     invoke<void>("save_progress", { fileId, progress, location }),
   touchBook: (id: number) => invoke<void>("touch_book", { id }),

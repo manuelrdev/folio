@@ -156,6 +156,17 @@ const MIGRATIONS: &[&str] = &[
         ELSE language END
       WHERE language IS NOT NULL;
     "#,
+    // v4 — raw subject tags move to `subjects`; `genres` becomes the curated genre
+    // derived from them (taxonomy.rs). Fields the user edits are flagged so the
+    // normaliser leaves them alone.
+    r#"
+    ALTER TABLE books ADD COLUMN subjects TEXT NOT NULL DEFAULT '';
+    ALTER TABLE books ADD COLUMN genre_manual INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE books ADD COLUMN series_manual INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE books ADD COLUMN publisher_manual INTEGER NOT NULL DEFAULT 0;
+    UPDATE books SET subjects = genres;
+    UPDATE books SET series = NULL WHERE trim(series) = '';
+    "#,
 ];
 
 impl Db {

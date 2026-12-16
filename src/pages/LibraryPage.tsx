@@ -1,13 +1,15 @@
-import { ArrowUpDown, Pencil, Search, Library as LibIcon } from "lucide-react";
+import { ArrowUpDown, CheckSquare, Pencil, Search, X, Library as LibIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BookGrid } from "../components/common/BookGrid";
 import { Icon } from "../components/common/Icon";
+import { GroupDialog } from "../components/common/GroupDialog";
 import { Empty } from "../components/common/ui";
+import type { GroupKind } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { matchScope } from "../lib/scopes";
 import type { Book } from "../lib/types";
 import { useLibrary } from "../store/library";
-import type { Route } from "../store/router";
+import { useRouter, type Route } from "../store/router";
 import { useUI } from "../store/ui";
 
 type Sort = "added" | "title" | "author" | "recent" | "progress" | "rating" | "series";
@@ -31,6 +33,11 @@ export function LibraryPage({ route }: { route: Route }) {
   const [sort, setSort] = useState<Sort>(route.name === "filter" && route.kind === "series" ? "series" : "added");
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("all");
   const [q, setQ] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [dialog, setDialog] = useState<null | { kind: GroupKind; from?: string }>(null);
+  const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const endSelect = () => { setSelecting(false); setSelected(new Set()); };
 
   const { title, subtitle, list, icon, edit } = useMemo(() => {
     let list: Book[] = books;
@@ -57,10 +64,19 @@ export function LibraryPage({ route }: { route: Route }) {
       list = books.filter((b) => ids.has(b.id));
     } else if (route.name === "filter") {
       title = route.value;
-      subtitle = { author: "Author", genre: "Genre", series: "Series" }[route.kind];
+      subtitle = { author: "Author", genre: "Genre", series: "Series", publisher: "Publisher" }[route.kind];
+      const v = route.value.toLowerCase();
+      const eq = (x: string | null) => (x ?? "").toLowerCase() === v;
       list = books.filter((b) =>
-        route.kind === "author" ? b.authors.includes(route.value) : route.kind === "genre" ? b.genres.includes(route.value) : b.series === route.value,
+        route.kind === "author" ? b.authors.includes(route.value)
+          : route.kind === "genre" ? b.genres.some(eq)
+          : route.kind === "series" ? eq(b.series)
+          : eq(b.publisher),
       );
+      if (route.kind !== "author") {
+        const kind = route.kind;
+        edit = () => setDialog({ kind, from: route.value });
+      }
     }
     return { title, subtitle, list, icon, edit };
   }, [route, books, scopes, collections, t, openScopeEditor]);
@@ -74,7 +90,7 @@ export function LibraryPage({ route }: { route: Route }) {
       recent: (a, b) => (b.lastOpened ?? 0) - (a.lastOpened ?? 0),
       title: (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }),
       author: (a, b) => (a.authors[0] ?? "").localeCompare(b.authors[0] ?? ""),
-      series: (a, b) => (a.series ?? "").localeCompare(b.series ?? "") || (a.seriesIndex ?? 0) - (b.seriesIndex ?? 0) || a.title.localeCompare(b.title, undefined, { numeric: true }),
+      series: (a, b) => (a.series ?? "").localeCompare(b.series ?? "") || (a.seriesIndex ?? 1e9) - (b.seriesIndex ?? 1e9) || a.title.localeCompare(b.title, undefined, { numeric: true }),
       progress: (a, b) => b.progress - a.progress,
       rating: (a, b) => b.rating - a.rating,
     };
@@ -106,6 +122,10 @@ export function LibraryPage({ route }: { route: Route }) {
                 className={`rounded-lg px-2.5 py-1 text-xs capitalize ${status === s ? "bg-white/10 text-ink" : "text-ink-soft hover:text-ink"}`}>{s}</button>
             ))}
           </div>
+          <button onClick={() => (selecting ? endSelect() : setSelecting(true))}
+            className={`glass flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm ${selecting ? "text-accent" : "text-ink-soft hover:text-ink"}`}>
+            <CheckSquare size={14} /> {selecting ? "Done" : "Select"}
+          </button>
           <label className="glass flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm text-ink-soft">
             <ArrowUpDown size={14} />
             <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="bg-transparent text-ink outline-none">
@@ -115,11 +135,35 @@ export function LibraryPage({ route }: { route: Route }) {
         </div>
       </header>
       {shown.length ? (
-        <BookGrid books={shown} key={JSON.stringify(route)} />
+        <BookGrid books={shown} key={JSON.stringify(route)} selected={selecting ? selected : undefined} onToggle={selecting ? toggle : undefined} />
       ) : (
         <Empty icon={<LibIcon size={24} />} title="Nothing here yet">
           {route.name === "collection" ? "Add books to this collection from their detail page." : "Try a different filter, or add more folders in Settings."}
         </Empty>
+      )}
+      {selecting && (
+        <div className="glass-strong fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-2xl px-3 py-2 shadow-2xl">
+          <span className="px-2 text-sm text-ink-soft">{selected.size} selected</span>
+          <button onClick={() => setSelected(new Set(shown.map((b) => b.id)))} className="rounded-lg px-2.5 py-1.5 text-sm text-ink-soft hover:bg-white/10 hover:text-ink">All</button>
+          <span className="h-5 w-px bg-white/15" />
+          {(["genre", "series", "publisher"] as const).map((k) => (
+            <button key={k} disabled={!selected.size} onClick={() => setDialog({ kind: k })}
+              className="rounded-lg px-2.5 py-1.5 text-sm text-ink hover:bg-white/10 disabled:opacity-40">
+              Set {k}
+            </button>
+          ))}
+          <button onClick={endSelect} aria-label="End selection" className="rounded-lg p-1.5 text-ink-faint hover:bg-white/10 hover:text-ink"><X size={15} /></button>
+        </div>
+      )}
+      {dialog && (
+        <GroupDialog kind={dialog.kind} from={dialog.from} ids={dialog.from == null ? [...selected] : undefined}
+          onClose={() => setDialog(null)}
+          onDone={(value) => {
+            if (dialog.from != null && route.name === "filter") {
+              if (value) useRouter.getState().go({ name: "filter", kind: route.kind, value });
+              else useRouter.getState().go({ name: "explore", kind: route.kind === "series" ? "series" : route.kind === "genre" ? "genres" : "publishers" });
+            } else endSelect();
+          }} />
       )}
     </div>
   );

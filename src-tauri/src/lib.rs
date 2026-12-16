@@ -8,6 +8,7 @@ mod pages;
 mod palette;
 mod scanner;
 mod sync;
+mod taxonomy;
 mod util;
 #[cfg(test)]
 mod tests;
@@ -131,6 +132,11 @@ pub fn run() {
             std::fs::create_dir_all(&cache_dir)?;
 
             let db = Arc::new(db::Db::open(&data_dir.join("library.sqlite3"))?);
+            // tidy genres / series / publishers of books imported before (and after) 0.3.2
+            let cleaned = commands::renormalize(&db);
+            if !cleaned.is_empty() {
+                log::info!("library taxonomy: updated {} books", cleaned.len());
+            }
             let covers = covers::CoverCache::new(cache_dir.join("covers"));
             let scanner = scanner::Scanner::new(app.handle().clone(), db.clone(), covers.clone());
             let pages = pages::Pages::new(db.clone(), cache_dir.join("extract"));
@@ -173,6 +179,9 @@ pub fn run() {
             commands::get_library,
             commands::get_book,
             commands::update_book,
+            commands::canonical_genres,
+            commands::rename_group,
+            commands::assign_group,
             commands::save_progress,
             commands::touch_book,
             commands::start_session,

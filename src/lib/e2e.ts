@@ -110,7 +110,15 @@ export async function runE2E() {
         let blob = "-";
         try { blob = await tryUrl(URL.createObjectURL(await (await fetch(url)).blob())); } catch (e) { blob = `fetch failed ${e}`; }
         log(`probe ${arg.split("/").pop()} asset=${await tryUrl(url)} media=${await tryUrl(mediaSrc(arg) ?? "")} blob=${blob} canPlay(mp4)=${new Audio().canPlayType("audio/mp4")}`);
-      } else if (cmd === "route") useRouter.getState().go({ name: arg } as Route);
+      } else if (cmd === "invoke") {
+        // invoke:<command> <json args>  — call a backend command the UI uses
+        const sp = arg.indexOf(" ");
+        log(`invoke ${arg.slice(0, sp)} -> ${JSON.stringify(await invoke(arg.slice(0, sp), JSON.parse(arg.slice(sp + 1))))}`);
+      } else if (cmd === "route") {
+        // route:dashboard · route:explore/genres · route:filter/series/Harry Potter
+        const [name, kind, ...value] = arg.split("/");
+        useRouter.getState().go({ name, kind, value: value.join("/") } as Route);
+      }
       else if (cmd === "set") {
         const [k, v] = arg.split("=");
         useSettings.getState().set(k as "ecoMode", JSON.parse(v));

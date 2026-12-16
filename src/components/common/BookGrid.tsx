@@ -1,11 +1,18 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { Check } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Book } from "../../lib/types";
 import { BookCard } from "./BookCard";
 import { useScrollElement } from "./ScrollContext";
 
 /** Virtualised responsive cover grid bound to the main scroll container. */
-export function BookGrid({ books, minCard = 150 }: { books: Book[]; minCard?: number }) {
+export function BookGrid({ books, minCard = 150, selected, onToggle }: {
+  books: Book[];
+  minCard?: number;
+  /** selection mode: clicking a card toggles it instead of opening it */
+  selected?: Set<number>;
+  onToggle?: (id: number) => void;
+}) {
   const scrollEl = useScrollElement();
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1000);
@@ -49,7 +56,21 @@ export function BookGrid({ books, minCard = 150 }: { books: Book[]; minCard?: nu
           style={{ top: row.start - offset, gap, height: rowH }}
         >
           {books.slice(row.index * cols, row.index * cols + cols).map((b) => (
-            <BookCard key={b.id} book={b} width={cardW} />
+            onToggle ? (
+              <div key={b.id} className="relative shrink-0" style={{ width: cardW }}>
+                <BookCard book={b} width={cardW} />
+                <button type="button" aria-pressed={selected?.has(b.id)} aria-label={`Select ${b.title}`}
+                  onClick={() => onToggle(b.id)}
+                  className={`absolute inset-x-0 top-0 rounded-xl transition-colors ${selected?.has(b.id) ? "bg-[color-mix(in_srgb,var(--theme-accent)_22%,transparent)] ring-2 ring-accent" : "hover:bg-white/5"}`}
+                  style={{ height: cardW * 1.5 }}>
+                  <span className={`absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow ${selected?.has(b.id) ? "border-accent bg-accent text-black" : "border-white/70 bg-black/40"}`}>
+                    {selected?.has(b.id) && <Check size={14} strokeWidth={3} />}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <BookCard key={b.id} book={b} width={cardW} />
+            )
           ))}
         </div>
       ))}

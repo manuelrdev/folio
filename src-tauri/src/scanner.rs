@@ -484,6 +484,7 @@ impl Scanner {
             }
             done += chunk.len();
             self.progress(true, done, total, "indexing");
+            crate::commands::renormalize(&self.db);
             let _ = self.app.emit("library-changed", ());
         }
         if !new_books.is_empty() {
@@ -568,7 +569,7 @@ impl Scanner {
                 None => {
                     conn.execute(
                         "INSERT INTO books(work_key, title, authors, series, series_index, publisher, published,
-                           language, isbn, description, genres, page_count, duration, manga_rtl, date_added,
+                           language, isbn, description, subjects, page_count, duration, manga_rtl, date_added,
                            sync_id, meta_quality)
                          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
                         params![
@@ -636,7 +637,7 @@ impl Scanner {
                publisher=COALESCE(?7, publisher), published=COALESCE(?8, published),
                language=COALESCE(?9, language), isbn=COALESCE(?10, isbn),
                description=COALESCE(?11, description),
-               genres=CASE WHEN ?12 <> '' THEN ?12 ELSE genres END,
+               subjects=CASE WHEN ?12 <> '' THEN ?12 ELSE subjects END,
                page_count=COALESCE(?13, page_count), duration=COALESCE(?14, duration), meta_quality=?15
              WHERE id=?1"
         } else {
@@ -645,7 +646,7 @@ impl Scanner {
                publisher=COALESCE(publisher, ?7), published=COALESCE(published, ?8),
                language=COALESCE(language, ?9), isbn=COALESCE(isbn, ?10),
                description=COALESCE(description, ?11),
-               genres=CASE WHEN genres = '' THEN ?12 ELSE genres END,
+               subjects=CASE WHEN subjects = '' THEN ?12 ELSE subjects END,
                page_count=COALESCE(page_count, ?13), duration=COALESCE(duration, ?14)
              WHERE id=?1 AND (?2 IS NOT NULL OR ?3 IS NOT NULL OR ?4 IS NOT NULL OR ?15 IS NOT NULL)"
         };

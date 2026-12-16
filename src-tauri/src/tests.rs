@@ -332,7 +332,7 @@ fn book_detail_json_keys_match_the_ui() {
     };
     let d = BookDetail {
         summary, description: Some("Synopsis".into()), review: None, isbn: Some("9780137559893".into()),
-        files: vec![], collections: vec![], sync_id: None, meta_fetched: None, cover_source: None, meta_locked: false,
+        files: vec![], collections: vec![], sync_id: None, meta_fetched: None, cover_source: None, meta_locked: false, subjects: vec![],
     };
     let v = serde_json::to_value(&d).unwrap();
     println!("{}", serde_json::to_string_pretty(&v).unwrap());

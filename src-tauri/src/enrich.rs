@@ -163,7 +163,7 @@ impl Enricher {
         let ids = self.ids(
             "SELECT id FROM books WHERE (meta_fetched IS NULL) AND
                (meta_quality = 0 OR authors = '' OR publisher IS NULL OR published IS NULL OR isbn IS NULL
-                OR language IS NULL OR genres = '' OR description IS NULL OR page_count IS NULL
+                OR language IS NULL OR (genres = '' AND subjects = '') OR description IS NULL OR page_count IS NULL
                 OR cover_hash IS NULL OR cover_source = 'pdfpage')",
         );
         self.enqueue(ids, Mode::Auto)
@@ -174,7 +174,7 @@ impl Enricher {
         let ids = self.ids(
             "SELECT id FROM books WHERE
                meta_quality = 0 OR authors = '' OR publisher IS NULL OR published IS NULL OR isbn IS NULL
-               OR language IS NULL OR genres = '' OR description IS NULL OR page_count IS NULL
+               OR language IS NULL OR (genres = '' AND subjects = '') OR description IS NULL OR page_count IS NULL
                OR cover_hash IS NULL OR cover_source = 'pdfpage'
              ORDER BY last_opened DESC NULLS LAST, date_added DESC",
         );
@@ -204,7 +204,12 @@ impl Enricher {
                 Ok(r) => log::info!("book {id}: updated {:?} from {:?}", r.updated, r.sources),
                 Err(e) => log::warn!("book {id}: metadata failed: {e}"),
             }
+            // new subjects / publisher → curated genre, series, clean publisher
+            let others = crate::commands::renormalize(&self.db);
             crate::commands::emit_book_updated(&self.app, &self.db, &self.covers, id);
+            for other in others.into_iter().filter(|o| *o != id).take(50) {
+                crate::commands::emit_book_updated(&self.app, &self.db, &self.covers, other);
+            }
             let queue_empty = self.queue.lock().is_empty();
             let finished = {
                 let mut b = self.batch.lock();
@@ -374,7 +379,7 @@ pub(crate) fn load_row(db: &Db, id: i64) -> Result<Row, String> {
             .conn
             .lock()
             .query_row(
-                "SELECT sync_id, title, authors, publisher, published, language, isbn, description, genres, page_count,
+                "SELECT sync_id, title, authors, publisher, published, language, isbn, description, subjects, page_count,
                         meta_quality, meta_locked, cover_source, cover_hash IS NOT NULL, cover_hash
                  FROM books WHERE id=?1",
                 [id],
@@ -453,7 +458,7 @@ pub(crate) fn reparse_local(db: &Db, id: i64, before: &Row) -> Result<Option<Vec
         e(fill("isbn", ex.isbn.as_deref()))?;
         e(fill("description", ex.description.as_deref()))?;
         if !ex.genres.is_empty() {
-            e(fill("genres", Some(&ex.genres.join("; "))))?;
+            e(fill("subjects", Some(&ex.genres.join("; "))))?;
         }
         if let Some(pc) = ex.page_count {
             e(conn.execute("UPDATE books SET page_count=?1 WHERE id=?2 AND page_count IS NULL", params![pc, id]))?;
@@ -512,8 +517,8 @@ pub(crate) fn apply_meta(db: &Db, covers: &CoverCache, client: &online::Client, 
             set("language", m.language.as_deref(), overwrite)?;
             set("isbn", m.isbn.as_deref(), overwrite)?;
             set("description", m.description.as_deref(), overwrite)?;
-            let genres = m.genres.join("; ");
-            set("genres", Some(&genres), overwrite)?;
+            let subjects = m.genres.join("; ");
+            set("subjects", Some(&subjects), overwrite)?;
             if let Some(pc) = m.page_count {
                 // the real PDF page count beats a catalogue's estimate
                 let sql = if overwrite { "UPDATE books SET page_count=?1 WHERE id=?2" } else { "UPDATE books SET page_count=?1 WHERE id=?2 AND page_count IS NULL" };

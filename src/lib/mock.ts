@@ -133,7 +133,7 @@ export async function mockInvoke(cmd: string, args: any = {}): Promise<unknown> 
           parts: f === "m4b" ? [{ path: "", duration: b.duration ?? 36000, title: b.title }] : null, updated: now,
         })),
         collections: collections.filter((c) => c.bookIds.includes(b.id)).map((c) => c.id),
-        syncId: `isbn-${b.id}`, metaFetched: null, coverSource: "embedded", metaLocked: false,
+        syncId: `isbn-${b.id}`, metaFetched: null, coverSource: "embedded", metaLocked: false, subjects: ["Science fiction", "Space opera"],
       };
       return detail;
     }
@@ -161,6 +161,7 @@ export async function mockInvoke(cmd: string, args: any = {}): Promise<unknown> 
     case "set_setting": settings[args.key] = args.value; return null;
     case "get_library_folders": return ["/Users/you/Books"];
     case "list_bookmarks": return [];
+    case "canonical_genres": return ["Fantasy", "Science Fiction", "Fiction", "Mathematics", "Computer Science"];
     case "update_book": {
       const b = books.find((x) => x.id === args.id);
       if (b) Object.assign(b, args.patch);

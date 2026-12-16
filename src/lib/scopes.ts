@@ -9,6 +9,7 @@ export const RULE_FIELDS: { value: ScopeRule["field"]; label: string; ops: Scope
   { value: "progress", label: "Progress %", ops: ["gte", "lte"] },
   { value: "title", label: "Title", ops: ["contains"] },
   { value: "series", label: "Series", ops: ["contains", "is"] },
+  { value: "publisher", label: "Publisher", ops: ["contains", "is", "isnot"] },
   { value: "language", label: "Language", ops: ["is", "isnot"] },
   { value: "added", label: "Added within (days)", ops: ["within"] },
 ];
@@ -47,6 +48,7 @@ function test(book: Book, r: ScopeRule): boolean {
     }
     case "title": return strMatch(book.title);
     case "series": return strMatch(book.series);
+    case "publisher": return strMatch(book.publisher);
     case "language": return strMatch(book.language);
     case "added": return Date.now() - book.dateAdded <= num * 86400000;
   }

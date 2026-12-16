@@ -3,8 +3,8 @@ import { create } from "zustand";
 export type Route =
   | { name: "dashboard" }
   | { name: "library"; kind: "audio" | "book" | "comic" | "multi" | "all" }
-  | { name: "explore"; kind: "authors" | "genres" | "series" }
-  | { name: "filter"; kind: "author" | "genre" | "series"; value: string }
+  | { name: "explore"; kind: "authors" | "genres" | "series" | "publishers" }
+  | { name: "filter"; kind: "author" | "genre" | "series" | "publisher"; value: string }
   | { name: "scope"; id: number }
   | { name: "collection"; id: number }
   | { name: "book"; id: number; tab?: "details" | "files" | "log" | "highlights" }

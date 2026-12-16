@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{Emitter, State};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -74,6 +74,8 @@ pub struct BookDetail {
     pub meta_fetched: Option<i64>,
     pub cover_source: Option<String>,
     pub meta_locked: bool,
+    /// raw subject tags from the file / catalogues the genre was derived from
+    pub subjects: Vec<String>,
 }
 
 const SUMMARY_SQL: &str = "
@@ -176,6 +178,9 @@ pub fn book_detail(state: &AppState, id: i64) -> CmdResult<BookDetail> {
         .query_row(&format!("{SUMMARY_SQL} WHERE b.id=?1"), [id], |r| summary_from_row(&state.covers, r))
         .map_err(err)?;
     #[allow(clippy::type_complexity)]
+    let subjects: String = conn
+        .query_row("SELECT subjects FROM books WHERE id=?1", [id], |r| r.get(0))
+        .unwrap_or_default();
     let (description, review, isbn, sync_id, meta_fetched, cover_source, meta_locked): (
         Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, Option<String>, bool,
     ) = conn
@@ -219,12 +224,101 @@ pub fn book_detail(state: &AppState, id: i64) -> CmdResult<BookDetail> {
         .map_err(err)?
         .filter_map(|r| r.ok())
         .collect();
-    Ok(BookDetail { summary, description, review, isbn, files, collections, sync_id, meta_fetched, cover_source, meta_locked })
+    Ok(BookDetail { summary, description, review, isbn, files, collections, sync_id, meta_fetched, cover_source, meta_locked, subjects: split(Some(subjects)) })
+}
+
+/// Re-derive genres / series / publishers after imports and metadata fetches.
+/// Returns the books that changed.
+pub fn renormalize(db: &crate::db::Db) -> Vec<i64> {
+    let conn = db.conn.lock();
+    crate::taxonomy::normalize_library(&conn).unwrap_or_else(|e| {
+        log::warn!("normalize library: {e}");
+        vec![]
+    })
+}
+
+/// The curated genre list (for pickers).
+#[tauri::command]
+pub fn canonical_genres() -> Vec<&'static str> {
+    crate::taxonomy::GENRES.to_vec()
+}
+
+fn group_column(kind: &str) -> CmdResult<(&'static str, &'static str)> {
+    match kind {
+        "genre" => Ok(("genres", "genre_manual")),
+        "series" => Ok(("series", "series_manual")),
+        "publisher" => Ok(("publisher", "publisher_manual")),
+        _ => Err(format!("unknown group kind {kind}")),
+    }
+}
+
+/// Rename a genre / series / publisher everywhere, or merge it into another one
+/// (renaming to an existing name merges). An empty `to` removes it from those books.
+#[tauri::command]
+pub fn rename_group(app: tauri::AppHandle, state: State<AppState>, kind: String, from: String, to: String) -> CmdResult<usize> {
+    let (col, flag) = group_column(&kind)?;
+    let to = to.trim();
+    let from_key = crate::taxonomy::group_key(&from);
+    let conn = state.db.conn.lock();
+    let rows: Vec<(i64, Option<String>)> = {
+        let mut stmt = conn.prepare(&format!("SELECT id, {col} FROM books")).map_err(err)?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.filter_map(|r| r.ok()).collect();
+        rows
+    };
+    let mut n = 0;
+    for (id, value) in rows {
+        let Some(value) = value else { continue };
+        let new = if col == "genres" {
+            let list = split(Some(value.clone()));
+            if !list.iter().any(|g| crate::taxonomy::group_key(g) == from_key) {
+                continue;
+            }
+            let mut out: Vec<String> = vec![];
+            for g in list {
+                let g = if crate::taxonomy::group_key(&g) == from_key { to.to_string() } else { g };
+                if !g.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(&g)) {
+                    out.push(g);
+                }
+            }
+            out.join("; ")
+        } else {
+            if crate::taxonomy::group_key(&value) != from_key {
+                continue;
+            }
+            to.to_string()
+        };
+        let new: Option<String> = if new.is_empty() && col != "genres" { None } else { Some(new) };
+        let clear_index = if col == "series" && new.is_none() { ", series_index=NULL" } else { "" };
+        conn.execute(&format!("UPDATE books SET {col}=?1, {flag}=1{clear_index} WHERE id=?2"), params![new, id])
+            .map_err(err)?;
+        n += 1;
+    }
+    crate::taxonomy::normalize_library(&conn).map_err(err)?;
+    drop(conn);
+    let _ = app.emit("library-changed", ());
+    Ok(n)
+}
+
+/// Bulk-assign a genre / series / publisher to the selected books (empty clears it).
+#[tauri::command]
+pub fn assign_group(app: tauri::AppHandle, state: State<AppState>, kind: String, ids: Vec<i64>, value: String) -> CmdResult<()> {
+    let (col, flag) = group_column(&kind)?;
+    let value = value.trim();
+    let conn = state.db.conn.lock();
+    for id in ids {
+        let v: Option<&str> = if value.is_empty() && col != "genres" { None } else { Some(value) };
+        let clear_index = if col == "series" { ", series_index=NULL" } else { "" };
+        conn.execute(&format!("UPDATE books SET {col}=?1, {flag}=1{clear_index} WHERE id=?2"), params![v, id]).map_err(err)?;
+    }
+    crate::taxonomy::normalize_library(&conn).map_err(err)?;
+    drop(conn);
+    let _ = app.emit("library-changed", ());
+    Ok(())
 }
 
 /// Update editable book fields. `patch` keys are camelCase field names.
 #[tauri::command]
-pub fn update_book(state: State<AppState>, id: i64, patch: HashMap<String, Value>) -> CmdResult<()> {
+pub fn update_book(app: tauri::AppHandle, state: State<AppState>, id: i64, patch: HashMap<String, Value>) -> CmdResult<()> {
     let map: &[(&str, &str, bool)] = &[
         ("title", "title", true),
         ("authors", "authors", true),
@@ -266,6 +360,16 @@ pub fn update_book(state: State<AppState>, id: i64, patch: HashMap<String, Value
         conn.execute(&format!("UPDATE books SET {col}=?1 WHERE id=?2"), params![val, id])
             .map_err(err)?;
         locked |= *is_meta;
+        // the normaliser never overrides what the user typed
+        let flag = match *col {
+            "genres" => Some("genre_manual"),
+            "series" | "series_index" => Some("series_manual"),
+            "publisher" => Some("publisher_manual"),
+            _ => None,
+        };
+        if let Some(flag) = flag {
+            conn.execute(&format!("UPDATE books SET {flag}=1 WHERE id=?1"), [id]).map_err(err)?;
+        }
         synced |= matches!(*col, "status" | "rating" | "progress" | "start_date" | "finish_date");
         if *col == "status" {
             let now = now_ms();
@@ -284,6 +388,11 @@ pub fn update_book(state: State<AppState>, id: i64, patch: HashMap<String, Value
     }
     if locked {
         conn.execute("UPDATE books SET meta_locked=1 WHERE id=?1", [id]).map_err(err)?;
+        // a series / genre edit can change the other books of that series
+        let changed = crate::taxonomy::normalize_library(&conn).unwrap_or_default();
+        if changed.iter().any(|c| *c != id) {
+            let _ = app.emit("library-changed", ());
+        }
     }
     if synced {
         conn.execute("UPDATE books SET sync_updated=?1 WHERE id=?2", params![now_ms(), id]).map_err(err)?;
@@ -956,7 +1065,12 @@ pub async fn set_cover(
 pub fn reset_metadata_lock(state: State<AppState>, id: i64) -> CmdResult<()> {
     {
         let conn = state.db.conn.lock();
-        conn.execute("UPDATE books SET meta_locked=0, meta_quality=MIN(meta_quality, 1) WHERE id=?1", [id]).map_err(err)?;
+        conn.execute(
+            "UPDATE books SET meta_locked=0, meta_quality=MIN(meta_quality, 1),
+               genre_manual=0, series_manual=0, publisher_manual=0 WHERE id=?1",
+            [id],
+        )
+        .map_err(err)?;
         // force re-extraction on the next scan
         conn.execute("UPDATE files SET mtime=0 WHERE book_id=?1", [id]).map_err(err)?;
     }

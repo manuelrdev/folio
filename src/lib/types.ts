@@ -71,6 +71,8 @@ export interface BookDetail extends Book {
   metaFetched: number | null;
   coverSource: string | null;
   metaLocked: boolean;
+  /** raw subject tags the genre was derived from */
+  subjects: string[];
 }
 
 export interface Session {
@@ -132,7 +134,7 @@ export interface Collection {
 }
 
 export type RuleField =
-  | "status" | "genre" | "author" | "format" | "rating" | "progress" | "title" | "series" | "language" | "added";
+  | "status" | "genre" | "author" | "format" | "rating" | "progress" | "title" | "series" | "publisher" | "language" | "added";
 export type RuleOp = "is" | "isnot" | "contains" | "gte" | "lte" | "within";
 
 export interface ScopeRule {

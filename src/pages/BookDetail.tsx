@@ -332,11 +332,13 @@ function FormatsCard({ book, onOpen }: { book: Detail; onOpen: (fileId: number) 
   );
 }
 
-function Row({ k, v, mono }: { k: string; v: string | null | undefined; mono?: boolean }) {
+function Row({ k, v, mono, onClick }: { k: string; v: string | null | undefined; mono?: boolean; onClick?: () => void }) {
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-3">
       <dt className="shrink-0 text-ink-faint">{k}</dt>
-      <dd className={`truncate text-right text-ink ${mono ? "font-mono text-[11.5px]" : ""}`} title={v ?? ""}>{v || "—"}</dd>
+      <dd className={`truncate text-right text-ink ${mono ? "font-mono text-[11.5px]" : ""}`} title={v ?? ""}>
+        {v && onClick ? <button onClick={onClick} className="truncate underline-offset-2 hover:text-accent hover:underline">{v}</button> : v || "—"}
+      </dd>
     </div>
   );
 }
@@ -347,7 +349,7 @@ function DetailsCard({ book, totalSize, onDate }: { book: Detail; totalSize: num
     <Card className="rounded-xl p-4">
       <CardTitle>Details</CardTitle>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12.5px]">
-        <Row k="Publisher" v={book.publisher} />
+        <Row k="Publisher" v={book.publisher} onClick={() => book.publisher && useRouter.getState().go({ name: "filter", kind: "publisher", value: book.publisher })} />
         <Row k="Language" v={book.language && book.language.length <= 3 ? book.language.toUpperCase() : book.language} />
         <Row k="Published" v={book.published} />
         <Row k="Size" v={fmtBytes(totalSize)} />
@@ -355,7 +357,7 @@ function DetailsCard({ book, totalSize, onDate }: { book: Detail; totalSize: num
         <Row k="Library" v={library} />
         <Row k="ISBN" v={book.isbn} mono />
         <DateRow k="Started" value={book.startDate} onChange={(v) => onDate("startDate", v)} />
-        {book.genres.length > 0 ? <Row k="Genres" v={book.genres.join(", ")} /> : <Row k="Added" v={fmtDate(book.dateAdded)} />}
+        {book.genres.length > 0 ? <Row k={book.genres.length > 1 ? "Genres" : "Genre"} v={book.genres.join(", ")} onClick={() => useRouter.getState().go({ name: "filter", kind: "genre", value: book.genres[0] })} /> : <Row k="Added" v={fmtDate(book.dateAdded)} />}
         {book.status === "completed" || book.finishDate ? <DateRow k="Finished" value={book.finishDate} onChange={(v) => onDate("finishDate", v)} /> : <div />}
       </dl>
     </Card>

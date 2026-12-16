@@ -1,7 +1,7 @@
 import {
   Award, BarChart3, BookMarked, ChevronsLeft, ChevronsRight, Clock, Globe, Headphones,
   Image as ImageIcon, LayoutDashboard, Layers, Library, Plus, Search, Settings, Tags, Users, Library as SeriesIcon,
-  RefreshCw, FolderHeart,
+  RefreshCw, FolderHeart, Building2,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -97,17 +97,19 @@ export function Sidebar() {
     const authors = new Set<string>();
     const genres = new Set<string>();
     const series = new Set<string>();
+    const publishers = new Set<string>();
     let audio = 0, book = 0, comic = 0, multi = 0;
     for (const b of books) {
       b.authors.forEach((a) => authors.add(a));
       b.genres.forEach((g) => genres.add(g));
-      if (b.series) series.add(b.series);
+      if (b.series) series.add(b.series.toLowerCase());
+      if (b.publisher) publishers.add(b.publisher.toLowerCase());
       if (b.categories.includes("audio")) audio++;
       if (b.categories.includes("book")) book++;
       if (b.categories.includes("comic")) comic++;
       if (b.formats.length > 1) multi++;
     }
-    return { authors: authors.size, genres: genres.size, series: series.size, audio, book, comic, multi };
+    return { authors: authors.size, genres: genres.size, series: series.size, publishers: publishers.size, audio, book, comic, multi };
   }, [books]);
 
   const ic = 17;
@@ -159,6 +161,7 @@ export function Sidebar() {
           <NavItem icon={<Users size={ic} />} label={t("authors")} count={counts.authors} route={{ name: "explore", kind: "authors" }} collapsed={collapsed} />
           <NavItem icon={<Tags size={ic} />} label={t("genres")} count={counts.genres} route={{ name: "explore", kind: "genres" }} collapsed={collapsed} />
           <NavItem icon={<SeriesIcon size={ic} />} label={t("series")} count={counts.series} route={{ name: "explore", kind: "series" }} collapsed={collapsed} />
+          <NavItem icon={<Building2 size={ic} />} label={t("publishers")} count={counts.publishers} route={{ name: "explore", kind: "publishers" }} collapsed={collapsed} />
         </Group>
 
         <Group title={t("libraries")} collapsed={collapsed}>

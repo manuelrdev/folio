@@ -1,5 +1,6 @@
 import { Download, ImagePlus, Loader2, RotateCcw, Search } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useGroupNames } from "../components/common/GroupDialog";
 import { Drawer } from "../components/common/ui";
 import { api } from "../lib/api";
 import { isTauri } from "../lib/platform";
@@ -37,6 +38,9 @@ export function MetadataDrawer({ open, book, onClose, onSaved, initialTab }: {
   open: boolean; book: BookDetail; onClose: () => void; onSaved: () => void; initialTab?: Tab;
 }) {
   const [f, setF] = useState<Fields>(() => toFields(book));
+  const genreNames = useGroupNames("genre");
+  const seriesNames = useGroupNames("series");
+  const publisherNames = useGroupNames("publisher");
   const [tab, setTab] = useState<Tab>("edit");
   const [q, setQ] = useState({ title: "", author: "", isbn: "" });
   const [results, setResults] = useState<OnlineMeta[] | null>(null);
@@ -104,19 +108,24 @@ export function MetadataDrawer({ open, book, onClose, onSaved, initialTab }: {
   const save = async () => {
     setSaving(true);
     try {
-      await api.updateBook(book.id, {
-        title: f.title.trim() || book.title,
-        authors: f.authors.trim(),
-        series: f.series.trim() || null,
-        seriesIndex: f.seriesIndex ? parseFloat(f.seriesIndex) : null,
-        publisher: f.publisher.trim() || null,
-        published: f.published.trim() || null,
-        language: f.language.trim() || null,
-        isbn: f.isbn.trim() || null,
-        genres: f.genres.trim(),
-        description: f.description.trim() || null,
-        pageCount: f.pageCount ? parseInt(f.pageCount) : null,
-      });
+      // only what changed: an untouched genre / series / publisher stays automatic
+      const before = toFields(book);
+      const changed = (k: keyof Fields) => f[k].trim() !== before[k].trim();
+      const all: Record<string, [keyof Fields, unknown]> = {
+        title: ["title", f.title.trim() || book.title],
+        authors: ["authors", f.authors.trim()],
+        series: ["series", f.series.trim() || null],
+        seriesIndex: ["seriesIndex", f.seriesIndex ? parseFloat(f.seriesIndex) : null],
+        publisher: ["publisher", f.publisher.trim() || null],
+        published: ["published", f.published.trim() || null],
+        language: ["language", f.language.trim() || null],
+        isbn: ["isbn", f.isbn.trim() || null],
+        genres: ["genres", f.genres.trim()],
+        description: ["description", f.description.trim() || null],
+        pageCount: ["pageCount", f.pageCount ? parseInt(f.pageCount) : null],
+      };
+      const patch = Object.fromEntries(Object.entries(all).filter(([, [k]]) => changed(k)).map(([key, [, v]]) => [key, v]));
+      if (Object.keys(patch).length) await api.updateBook(book.id, patch);
       onSaved();
       onClose();
     } finally {
@@ -181,17 +190,27 @@ export function MetadataDrawer({ open, book, onClose, onSaved, initialTab }: {
         <Field label="Title"><input className={input} value={f.title} onChange={set("title")} /></Field>
         <Field label="Authors (separate with ;)"><input className={input} value={f.authors} onChange={set("authors")} /></Field>
         <div className="grid grid-cols-[1fr_90px] gap-2">
-          <Field label="Series"><input className={input} value={f.series} onChange={set("series")} /></Field>
+          <Field label="Series / collection"><input className={input} list="md-series" value={f.series} onChange={set("series")} /></Field>
           <Field label="#"><input className={input} value={f.seriesIndex} onChange={set("seriesIndex")} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Publisher"><input className={input} value={f.publisher} onChange={set("publisher")} /></Field>
+          <Field label="Publisher / editor"><input className={input} list="md-publishers" value={f.publisher} onChange={set("publisher")} /></Field>
           <Field label="Published"><input className={input} value={f.published} onChange={set("published")} /></Field>
           <Field label="Language"><input className={input} value={f.language} onChange={set("language")} /></Field>
           <Field label="ISBN"><input className={input} value={f.isbn} onChange={set("isbn")} /></Field>
           <Field label="Pages"><input className={input} value={f.pageCount} onChange={set("pageCount")} /></Field>
         </div>
-        <Field label="Genres (separate with ;)"><input className={input} value={f.genres} onChange={set("genres")} /></Field>
+        <Field label="Genre (pick one; several can be separated with ;)">
+          <input className={input} list="md-genres" value={f.genres} onChange={set("genres")} placeholder="e.g. Fantasy" />
+        </Field>
+        <datalist id="md-genres">{genreNames.map((n) => <option key={n} value={n} />)}</datalist>
+        <datalist id="md-series">{seriesNames.map((n) => <option key={n} value={n} />)}</datalist>
+        <datalist id="md-publishers">{publisherNames.map((n) => <option key={n} value={n} />)}</datalist>
+        {book.subjects?.length > 0 && (
+          <p className="-mt-1 text-[11px] leading-relaxed text-ink-faint">
+            From the file’s tags: {book.subjects.slice(0, 12).join(" · ")}{book.subjects.length > 12 ? " …" : ""}
+          </p>
+        )}
         <Field label="Synopsis"><textarea className={`${input} min-h-[140px] resize-y`} value={f.description} onChange={set("description")} /></Field>
         <div className="flex items-center gap-2 pt-2">
           <button

@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, Headphones, LayoutDashboard, Search, Settings, Tags, Users, Library as SeriesIcon, RefreshCw } from "lucide-react";
+import { BarChart3, BookOpen, Headphones, LayoutDashboard, Search, Settings, Tags, Users, Library as SeriesIcon, RefreshCw, Building2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
@@ -68,6 +68,7 @@ export function CommandPalette() {
       nav("Authors", { name: "explore", kind: "authors" }, <Users size={16} />),
       nav("Genres", { name: "explore", kind: "genres" }, <Tags size={16} />),
       nav("Series", { name: "explore", kind: "series" }, <SeriesIcon size={16} />),
+      nav("Publishers", { name: "explore", kind: "publishers" }, <Building2 size={16} />),
       nav("Statistics", { name: "stats" }, <BarChart3 size={16} />),
       nav("Settings", { name: "settings" }, <Settings size={16} />),
       { id: "cmd-rescan", label: "Rescan library", icon: <RefreshCw size={16} />, section: "Commands", run: () => api.rescan() },
