@@ -62,6 +62,8 @@ jobs:
       - name: Build .deb, .rpm and AppImage (updater signing skipped)
         run: npx tauri build --bundles deb,rpm,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Smoke test the AppImage
+        env:
+          SMOKE_WAIT: "75" # it unpacks itself first
         run: |
           app=$(ls src-tauri/target/release/bundle/appimage/*.AppImage)
           chmod +x "$app"
@@ -121,7 +123,8 @@ jobs:
               mkdir -p /tmp/pkg && cp "$deb" LICENSE /tmp/pkg/
               bash scripts/gen-pkgbuild.sh "$version" "$(sha256sum "$deb" | cut -d' ' -f1)" "$(sha256sum LICENSE | cut -d' ' -f1)" local > /tmp/pkg/PKGBUILD
               useradd -m builder && chown -R builder /tmp/pkg
-              su builder -c "cd /tmp/pkg && makepkg --noconfirm"
+              # (the builder can't install runtime deps; pacman -U below pulls them in)
+              su builder -c "cd /tmp/pkg && makepkg --nodeps --noconfirm"
               pacman -U --noconfirm /tmp/pkg/folio-bin-*.pkg.tar.zst
               ;;
           esac

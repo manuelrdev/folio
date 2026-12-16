@@ -43,7 +43,8 @@ export interface DnaTrait {
 export function readingDna(books: Book[], stats: Stats | null): { archetype: string; traits: DnaTrait[] } {
   const started = books.filter((b) => b.progress > 0);
   const pages = started.map((b) => b.pageCount ?? (b.duration ? b.duration / 120 : 250));
-  const avgLen = pages.length ? pages.reduce((a, b) => a + b, 0) / pages.length : 250;
+  // nothing started yet: no length signal (don't invent an average book)
+  const avgLen = pages.length ? pages.reduce((a, b) => a + b, 0) / pages.length : 0;
   const length = Math.min(1, avgLen / 600);
 
   const genreSet = new Set(started.flatMap((b) => b.genres.map((g) => g.toLowerCase())));
@@ -72,6 +73,7 @@ export function readingDna(books: Book[], stats: Stats | null): { archetype: str
     { key: "time", label: "Time", value: time, color: "#60a5fa", hint: time > 0.45 ? "Night owl" : "Daylight reader" },
     { key: "speed", label: "Speed", value: speed, color: "#f472b6", hint: speed > 0.5 ? "Swift" : "Savouring" },
   ];
+  if (!started.length && !act.length) return { archetype: "Still forming — start a book", traits };
   const adjective = rhythm > 0.5 ? "Disciplined" : time > 0.45 ? "Nocturnal" : speed > 0.6 ? "Voracious" : "Curious";
   const noun = variety > 0.5 ? "Genre Hopper" : length > 0.55 ? "Epic Devourer" : speed > 0.6 ? "Page Sprinter" : "Story Seeker";
   return { archetype: `${adjective} ${noun}`, traits };

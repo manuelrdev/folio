@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI only: launch Folio on a virtual X display, make sure it is still running
 # after a cold start, and save a screenshot to smoke/.
-# Usage: scripts/ci-smoke-test.sh <binary> [args…]
+# Usage: [SMOKE_WAIT=seconds] scripts/ci-smoke-test.sh <binary> [args…]
 set -uo pipefail
 
 bin=$1; shift
@@ -15,13 +15,14 @@ sleep 2
 if [ "$(id -u)" = 0 ]; then export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1; fi
 export LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1
 
+wait_s=${SMOKE_WAIT:-30}
 "$bin" "$@" >smoke/folio.log 2>&1 &
 app=$!
-sleep 25
+sleep "$wait_s"
 
 status=0
 if kill -0 "$app" 2>/dev/null; then
-  echo "Folio is running after 25 s"
+  echo "Folio is running after $wait_s s"
   import -window root smoke/screenshot.png || true
 else
   wait "$app"; echo "Folio exited early with status $?"
