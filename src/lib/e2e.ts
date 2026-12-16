@@ -96,7 +96,7 @@ export async function runE2E() {
       }
       else if (cmd === "probe") {
         // probe:<absolute path>  -> can the WebView play this file, via asset:// and via a blob?
-        const { fileSrc } = await import("./platform");
+        const { fileSrc, mediaSrc } = await import("./platform");
         const tryUrl = (url: string) =>
           new Promise<string>((res) => {
             const a = new Audio();
@@ -109,7 +109,7 @@ export async function runE2E() {
         const url = fileSrc(arg) ?? "";
         let blob = "-";
         try { blob = await tryUrl(URL.createObjectURL(await (await fetch(url)).blob())); } catch (e) { blob = `fetch failed ${e}`; }
-        log(`probe ${arg.split("/").pop()} asset=${await tryUrl(url)} blob=${blob} canPlay(mp4)=${new Audio().canPlayType("audio/mp4")}`);
+        log(`probe ${arg.split("/").pop()} asset=${await tryUrl(url)} media=${await tryUrl(mediaSrc(arg) ?? "")} blob=${blob} canPlay(mp4)=${new Audio().canPlayType("audio/mp4")}`);
       } else if (cmd === "route") useRouter.getState().go({ name: arg } as Route);
       else if (cmd === "set") {
         const [k, v] = arg.split("=");

@@ -2,6 +2,7 @@ mod commands;
 mod covers;
 mod db;
 mod enrich;
+mod media;
 mod meta;
 mod pages;
 mod palette;
@@ -41,6 +42,17 @@ fn app_paths(app: tauri::AppHandle, state: tauri::State<AppState>) -> AppPaths {
             .unwrap_or_default(),
         cover_dir: state.covers.dir.to_string_lossy().to_string(),
         metadata_dir: state.enricher.dir.to_string_lossy().to_string(),
+    }
+}
+
+/// Linux only: base URL of the local audio server (WebKitGTK can't play media from
+/// `asset://`). Elsewhere the asset protocol works and this returns None.
+#[tauri::command]
+fn media_base_url() -> Option<String> {
+    if cfg!(target_os = "linux") {
+        media::base_url()
+    } else {
+        None
     }
 }
 
@@ -153,6 +165,7 @@ pub fn run() {
             });
         })
         .invoke_handler(tauri::generate_handler![
+            media_base_url,
             app_paths,
             managed_updates,
             frontend_log,

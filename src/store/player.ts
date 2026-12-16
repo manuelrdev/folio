@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
-import { fileSrc } from "../lib/platform";
+import { fileSrc, mediaSrc } from "../lib/platform";
 import type { BookDetail, Chapter, Part } from "../lib/types";
 import { useSettings } from "./settings";
 import { useLibrary } from "./library";
@@ -114,7 +114,7 @@ function loadPart(idx: number, offset: number, autoplay: boolean) {
   const part = s.parts[idx];
   if (!part) return;
   usePlayer.setState({ partIndex: idx });
-  const src = fileSrc(part.path)!;
+  const src = mediaSrc(part.path)!;
   if (a.src !== src) {
     a.src = src;
     a.load();
