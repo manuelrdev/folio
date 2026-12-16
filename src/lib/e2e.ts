@@ -94,7 +94,23 @@ export async function runE2E() {
       else if (cmd === "key") {
         for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: arg, bubbles: true }));
       }
-      else if (cmd === "route") useRouter.getState().go({ name: arg } as Route);
+      else if (cmd === "probe") {
+        // probe:<absolute path>  -> can the WebView play this file, via asset:// and via a blob?
+        const { fileSrc } = await import("./platform");
+        const tryUrl = (url: string) =>
+          new Promise<string>((res) => {
+            const a = new Audio();
+            const done = (r: string) => { a.removeAttribute("src"); a.load(); res(r); };
+            a.oncanplay = () => done(`ok dur=${a.duration.toFixed(1)}`);
+            a.onerror = () => done(`err=${a.error?.code} ${a.error?.message ?? ""}`);
+            setTimeout(() => done(`timeout ready=${a.readyState}`), 8000);
+            a.src = url;
+          });
+        const url = fileSrc(arg) ?? "";
+        let blob = "-";
+        try { blob = await tryUrl(URL.createObjectURL(await (await fetch(url)).blob())); } catch (e) { blob = `fetch failed ${e}`; }
+        log(`probe ${arg.split("/").pop()} asset=${await tryUrl(url)} blob=${blob} canPlay(mp4)=${new Audio().canPlayType("audio/mp4")}`);
+      } else if (cmd === "route") useRouter.getState().go({ name: arg } as Route);
       else if (cmd === "set") {
         const [k, v] = arg.split("=");
         useSettings.getState().set(k as "ecoMode", JSON.parse(v));

@@ -56,3 +56,9 @@ if shutil.which("ffmpeg"):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=330:duration=20",
                     "-c:a", "aac", "-b:a", "64k", "-f", "mp4", f"{out}/E2E Audiobook.m4b"], check=True)
 print("test library:", sorted(os.listdir(out)))
+
+probe = os.path.join(os.path.dirname(out.rstrip("/")), "folio-probe")
+if shutil.which("ffmpeg"):
+    os.makedirs(probe, exist_ok=True)
+    for ext, codec in [("m4b", ["-c:a", "aac", "-f", "mp4"]), ("mp3", ["-c:a", "libmp3lame"]), ("ogg", ["-c:a", "libvorbis"])]:
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=330:duration=5", *codec, f"{probe}/probe.{ext}"], check=True)

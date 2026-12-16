@@ -28,6 +28,7 @@ steps+=";openfmt:pdf;wait:3500;diag:pdf;close;wait:800"
 steps+=";openfmt:cbz;wait:3500;diag:cbz;close;wait:800"
 steps+=";set:eyeComfort=true;openfmt:pdf;wait:3000;diag:pdf-eye-comfort;close;set:eyeComfort=false;wait:800"
 [ -f "$lib/E2E Audiobook.m4b" ] && steps+=";openfmt:m4b;wait:4000;expand;wait:1500;diag:audio;close"
+steps+=";probe:/tmp/folio-probe/probe.m4b;probe:/tmp/folio-probe/probe.mp3;probe:/tmp/folio-probe/probe.ogg"
 log="$out/folio.log"
 FOLIO_E2E="$steps" "$bin" >"$log" 2>&1 & pid=$!
 
