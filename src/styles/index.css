@@ -5,7 +5,7 @@
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Noto Serif", "Liberation Serif", serif;
   --font-mono: "SF Mono", "Cascadia Code", Consolas, "JetBrains Mono", "Noto Sans Mono", monospace;
 
-  --color-base: #090d12;
+  --color-canvas: #090d12;
   --color-elevated: #111720;
   --color-raised: #161e29;
   --color-line: rgba(255, 255, 255, 0.08);
@@ -53,7 +53,7 @@ body,
   user-select: none;
   -webkit-user-select: none;
 }
-html { background: var(--color-base); }
+html { background: var(--color-canvas); }
 
 input,
 textarea,

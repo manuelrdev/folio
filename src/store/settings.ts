@@ -51,6 +51,10 @@ export interface SettingsState {
   comicCoverOffset: boolean;
   pdfInvert: boolean;
   pdfView: PdfView;
+  /** warm, low-blue tint over every reader */
+  eyeComfort: boolean;
+  /** 0 = subtle warm cream … 1 = deep amber */
+  eyeComfortWarmth: number;
   autoFetchMetadata: boolean;
   playbackRate: number;
   set: <K extends keyof Omit<SettingsState, "set" | "load" | "loaded">>(key: K, value: SettingsState[K]) => void;
@@ -86,6 +90,8 @@ const defaults = {
   comicCoverOffset: true,
   pdfInvert: false,
   pdfView: { mode: "scroll", fit: "width", coverAlone: true } as PdfView,
+  eyeComfort: false,
+  eyeComfortWarmth: 0.45,
   autoFetchMetadata: true,
   playbackRate: 1,
 };

@@ -39,6 +39,15 @@ export function readerCss(p: ReaderPrefs): Record<string, Record<string, string>
       "line-height": `${p.lineHeight} !important`,
       ...(p.font === "original" ? {} : { "font-family": `${font} !important` }),
     },
+    // Publisher stylesheets (Calibre conversions especially) hard-code `color: #000` and
+    // white backgrounds on their own classes; without this, a dark theme shows black text
+    // on a dark page. SVG and images keep their own colours.
+    "body *:not(svg):not(svg *):not(img)": {
+      color: "inherit !important",
+      "-webkit-text-fill-color": "currentColor !important",
+      "background-color": "transparent !important",
+      "border-color": `${th.muted} !important`,
+    },
     "a, a:link, a:visited": { color: `${th.fg} !important`, "text-decoration-color": `${th.muted} !important` },
     "h1, h2, h3, h4, h5, h6": { color: `${th.fg} !important` },
     img: { "max-width": "100% !important", ...(isDarkTheme(p.theme) ? { filter: "brightness(0.9)" } : {}) },

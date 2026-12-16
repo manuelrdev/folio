@@ -65,6 +65,7 @@ export default function App() {
     useLibrary.getState().load();
     useUpdater.getState().init();
     if (!isTauri) import("./lib/previewRoute").then((m) => setTimeout(m.applyPreviewRoute, 300));
+    else import("./lib/e2e").then((m) => m.runE2E());
   }, []);
 
   // render page-1 covers for PDFs that have none, in the background

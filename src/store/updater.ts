@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { isTauri } from "../lib/platform";
 import type { Update } from "@tauri-apps/plugin-updater";
@@ -31,7 +32,7 @@ export const useUpdater = create<UpdaterState>((set, get) => ({
   modalOpen: false,
   init: async () => {
     if (!isTauri) return;
-    const [{ getVersion }, { invoke }] = await Promise.all([import("@tauri-apps/api/app"), import("@tauri-apps/api/core")]);
+    const { getVersion } = await import("@tauri-apps/api/app");
     const [current, managedBy] = await Promise.all([getVersion(), invoke<string | null>("managed_updates").catch(() => null)]);
     set({ current, managedBy });
   },

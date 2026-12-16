@@ -5,6 +5,7 @@ import { Card, Toggle } from "../components/common/ui";
 import { api } from "../lib/api";
 import { DEFAULT_ACCENTS } from "../lib/color";
 import { addFolderViaDialog } from "../lib/folders";
+import { eyeComfortColor } from "../readers/eyeComfort";
 import { LANGS } from "../lib/i18n";
 import { fileSrc, isTauri } from "../lib/platform";
 import { useLibrary } from "../store/library";
@@ -164,6 +165,18 @@ export function SettingsPage() {
             <option value="slate">Slate Dark</option>
             <option value="oled">Pure OLED Black</option>
           </select>
+        </Row>
+        <Row label="Eye Comfort Mode" hint="Warm, low-blue reading light over books, PDFs and comics (also in the reader toolbar)">
+          <Toggle checked={s.eyeComfort} onChange={(v) => s.set("eyeComfort", v)} label="Eye Comfort Mode" />
+        </Row>
+        <Row label="Eye Comfort warmth" hint="From a subtle warm cream to deep amber">
+          <div className="flex items-center gap-3">
+            <span className="h-4 w-4 rounded-full ring-1 ring-white/20" style={{ background: eyeComfortColor(0) }} />
+            <input type="range" min={0} max={1} step={0.05} value={s.eyeComfortWarmth} disabled={!s.eyeComfort}
+              onChange={(e) => s.set("eyeComfortWarmth", +e.target.value)}
+              className="w-40 cursor-pointer accent-amber-500 disabled:cursor-default disabled:opacity-40" aria-label="Eye Comfort warmth" />
+            <span className="h-4 w-4 rounded-full ring-1 ring-white/20" style={{ background: eyeComfortColor(1) }} />
+          </div>
         </Row>
         <Row label="PDF dark mode" hint="Smart colour inversion for PDFs">
           <Toggle checked={s.pdfInvert} onChange={(v) => s.set("pdfInvert", v)} />

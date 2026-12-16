@@ -1,8 +1,10 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Eye } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { isMac } from "../lib/platform";
 import { titlebarProps } from "../lib/windowDrag";
+import { useSettings } from "../store/settings";
+import { eyeComfortColor } from "./eyeComfort";
 
 interface Props {
   title: string;
@@ -68,12 +70,21 @@ export function ReaderChrome({ title, subtitle, onClose, tools, bottomLeft, bott
   };
 
   const showTop = top || !!pinned;
+  const eyeComfort = useSettings((s) => s.eyeComfort);
+  const warmth = useSettings((s) => s.eyeComfortWarmth);
+  const setSetting = useSettings((s) => s.set);
   const ease = [0.22, 1, 0.36, 1] as const;
 
   return (
     <div className="fixed inset-0 z-[60] flex" style={{ background: bg, color: fg }}>
       <div className="relative min-h-0 min-w-0 flex-1" onMouseMove={onMove} onMouseLeave={() => hideSoon(400)}>
         {children}
+        {/* Eye Comfort: warm multiply tint over the page only (toolbars stay neutral), never catches input */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-20 mix-blend-multiply transition-opacity duration-300"
+          style={{ background: eyeComfortColor(warmth), opacity: eyeComfort ? 1 : 0 }}
+        />
         <AnimatePresence>
           {showTop && (
             <motion.div
@@ -95,7 +106,20 @@ export function ReaderChrome({ title, subtitle, onClose, tools, bottomLeft, bott
                 <div className="truncate text-[13px] font-medium">{title}</div>
                 {subtitle && <div className="truncate text-[11px] opacity-60">{subtitle}</div>}
               </div>
-              <div className="flex items-center gap-1">{tools}</div>
+              <div className="flex items-center gap-1">
+                {eyeComfort && (
+                  <input
+                    type="range" min={0} max={1} step={0.05} value={warmth}
+                    onChange={(e) => setSetting("eyeComfortWarmth", +e.target.value)}
+                    className="h-1 w-20 cursor-pointer accent-amber-500" aria-label="Eye Comfort warmth" title="Warmth"
+                  />
+                )}
+                <ToolBtn label={eyeComfort ? "Eye Comfort: on" : "Eye Comfort (warm light)"} onClick={() => setSetting("eyeComfort", !eyeComfort)} active={eyeComfort}>
+                  <Eye size={17} className={eyeComfort ? "text-amber-500" : ""} />
+                </ToolBtn>
+                <span className="mx-1 h-5 w-px bg-current opacity-20" />
+                {tools}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>

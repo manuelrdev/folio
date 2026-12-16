@@ -35,6 +35,8 @@ interface PlayerState {
 }
 
 let audio: HTMLAudioElement | null = null;
+/** the shared <audio> element (diagnostics) */
+export const audioElement = () => audio;
 let sessionId: number | null = null;
 let listened = 0;
 let lastTick = 0;

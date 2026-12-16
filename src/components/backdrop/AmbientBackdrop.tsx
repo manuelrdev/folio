@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { useAnimationsActive } from "../../hooks/useAnimationsActive";
 import { ambientClock } from "../../lib/ambientClock";
 import { fileSrc } from "../../lib/platform";
+import { usePlayer } from "../../store/player";
+import { useReader } from "../../store/reader";
 import { useSettings, type PictureId } from "../../store/settings";
 import { StarCanvas } from "./StarCanvas";
 import galaxy from "../../assets/backdrops/galaxy.webp";
@@ -84,12 +86,32 @@ function Aurora() {
   );
 }
 
+/**
+ * Picture backdrops (presets and the user's own image): a slow Ken Burns pan / zoom,
+ * plus two soft light pools drifting across it in the theme colours, so the scene
+ * breathes instead of sitting still. Transforms only.
+ */
 function Picture({ src }: { src: string | undefined }) {
   const kenBurns = useAmbientTransform<HTMLImageElement>((t) => {
-    const p = wave(t, 60_000);
-    return `scale(${1.08 + 0.08 * p}) translate3d(${-2 * p}%, ${-1.5 * p}%, 0)`;
+    const p = wave(t, 70_000);
+    const q = sin(t, 97_000);
+    return `scale(${1.08 + 0.08 * p}) translate3d(${-2.2 * p + 0.8 * q}%, ${-1.6 * p}%, 0)`;
   });
-  return <img ref={kenBurns} src={src} alt="" className="absolute inset-0 h-full w-full object-cover will-change-transform" />;
+  const lightA = useAmbientTransform<HTMLDivElement>(
+    (t) => `translate3d(${10 * sin(t, 52_000)}vw, ${6 * sin(t, 37_000)}vh, 0) scale(${1 + 0.1 * sin(t, 44_000)})`,
+  );
+  const lightB = useAmbientTransform<HTMLDivElement>(
+    (t) => `translate3d(${-8 * sin(t + 20_000, 61_000)}vw, ${5 * sin(t + 9_000, 43_000)}vh, 0)`,
+  );
+  return (
+    <>
+      <img ref={kenBurns} src={src} alt="" className="absolute inset-0 h-full w-full object-cover will-change-transform" />
+      <div ref={lightA} className="absolute -left-[15%] -top-[25%] h-[90vh] w-[70vw] opacity-45 mix-blend-soft-light will-change-transform"
+        style={{ background: pool("var(--theme-glow-1)") }} />
+      <div ref={lightB} className="absolute -bottom-[30%] -right-[10%] h-[80vh] w-[60vw] opacity-30 mix-blend-screen will-change-transform"
+        style={{ background: pool("var(--theme-glow-2)") }} />
+    </>
+  );
 }
 
 /**
@@ -105,15 +127,22 @@ export function AmbientBackdrop({ intensity }: Props) {
   const custom = useSettings((s) => s.customBackdrop);
   const active = useAnimationsActive();
   useEffect(() => ambientClock.setRunning(active), [active]);
+  // Behind an opaque reader or the full-screen player the scene isn't just paused but
+  // unmounted: no canvas, images or compositing layers held in GPU memory. The clock
+  // keeps its time, so the scene comes back exactly where it was.
+  const readerOpen = useReader((s) => !!s.open);
+  const playerFull = usePlayer((s) => s.expanded);
+  const covered = readerOpen || playerFull;
 
   const pictureSrc =
     picture === "custom" && custom ? fileSrc(custom) : PICTURES[picture === "custom" ? "galaxy" : picture].src;
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-base"
+      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-canvas"
       aria-hidden
     >
+      {!covered && (<>
       <div className="absolute inset-0 transition-opacity duration-700" style={{ opacity: 0.25 + intensity * 0.75 }}>
         {preset === "galaxy" && (
           <>
@@ -147,8 +176,6 @@ export function AmbientBackdrop({ intensity }: Props) {
         {preset === "picture" && (
           <>
             <Picture src={pictureSrc} />
-            <div className="absolute inset-0 mix-blend-soft-light opacity-50"
-              style={{ background: "radial-gradient(70% 60% at 50% 20%, var(--theme-glow-1), transparent 70%)" }} />
           </>
         )}
       </div>
@@ -170,6 +197,7 @@ export function AmbientBackdrop({ intensity }: Props) {
           background: "linear-gradient(180deg, rgba(9,13,18,0.25) 0%, rgba(9,13,18,0.85) 55%, #090d12 100%)",
         }}
       />
+      </>)}
     </div>
   );
 }

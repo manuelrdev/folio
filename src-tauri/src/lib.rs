@@ -44,6 +44,24 @@ fn app_paths(app: tauri::AppHandle, state: tauri::State<AppState>) -> AppPaths {
     }
 }
 
+/// Frontend errors (uncaught exceptions, rejected promises, reader crashes) go to
+/// stderr, so they show up in a terminal / `journalctl` / Console.app.
+#[tauri::command]
+fn frontend_log(level: String, message: String) {
+    let message: String = message.chars().take(4000).collect();
+    eprintln!("[folio:{level}] {message}");
+}
+
+/// Debug builds only: a test script for the UI (see src/lib/e2e.ts), from `FOLIO_E2E`.
+#[tauri::command]
+fn e2e_script() -> Option<String> {
+    if cfg!(debug_assertions) {
+        std::env::var("FOLIO_E2E").ok()
+    } else {
+        None
+    }
+}
+
 /// The package manager that owns this installation's updates, when the in-app
 /// updater can't install them itself (Arch/CachyOS: our PKGBUILD repackages the
 /// `.deb`, so the updater would wrongly reach for `dpkg`).
@@ -137,6 +155,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_paths,
             managed_updates,
+            frontend_log,
+            e2e_script,
             commands::get_library,
             commands::get_book,
             commands::update_book,

@@ -4,6 +4,7 @@ import { BookOpen, Bookmark as BookmarkIcon, ChevronLeft, ChevronRight, Highligh
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useReadingSession } from "../hooks/useReadingSession";
 import { api } from "../lib/api";
+import { readerControls } from "../lib/e2e";
 import { fileSrc } from "../lib/platform";
 import { hlColor } from "../lib/highlights";
 import type { Highlight } from "../lib/types";
@@ -35,6 +36,8 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
   const patchBook = useLibrary((s) => s.patchBook);
 
   const [loading, setLoading] = useState(true);
+  /** epub.js is really showing two pages side by side (not a centred cover, not too narrow) */
+  const [twoUp, setTwoUp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toc, setToc] = useState<TocItem[]>([]);
   const [panel, setPanel] = useState<null | "toc" | "type" | "search" | "notes">(null);
@@ -89,6 +92,8 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
 
         rendition.on("relocated", (location: any) => {
           const cfi = location.start.cfi;
+          const view = rendition.manager?.views?.first?.();
+          setTwoUp(rendition.manager?.layout?.divisor === 2 && !view?.contents?.document?.documentElement?.hasAttribute("data-folio-image-page"));
           const total = book.locations.length();
           const pct = total ? book.locations.percentageFromCfi(cfi) : location.start.percentage ?? progressRef.current;
           const page = total ? book.locations.locationFromCfi(cfi) + 1 : location.start.displayed.page;
@@ -138,6 +143,25 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
             if (!sel) { setSelection(null); setPopover(null); }
             setFootnote(null);
           }, 0);
+        });
+        // Image-only pages (covers, plates) are one centred page, never the left half of a
+        // spread with an empty right half.
+        rendition.hooks.content.register((contents: any) => {
+          const doc: Document = contents.document;
+          const text = (doc.body?.textContent ?? "").replace(/\s+/g, "");
+          if (text.length > 0 || !doc.querySelector("img, svg, image")) return;
+          doc.documentElement.setAttribute("data-folio-image-page", "");
+          const style = doc.createElement("style");
+          style.textContent = `
+            html[data-folio-image-page] { column-count: 1 !important; column-width: auto !important; }
+            html[data-folio-image-page] body { margin: 0 !important; padding: 0 !important; height: 100vh !important;
+              display: flex !important; align-items: center !important; justify-content: center !important; }
+            html[data-folio-image-page] body, html[data-folio-image-page] body * { text-align: center !important; }
+            html[data-folio-image-page] body > * { height: 100% !important; width: 100% !important; margin: 0 !important; }
+            html[data-folio-image-page] svg, html[data-folio-image-page] img {
+              display: block !important; margin: 0 auto !important; width: 100% !important; height: 100% !important;
+              max-width: 100% !important; max-height: 100% !important; object-fit: contain !important; }`;
+          doc.head.appendChild(style);
         });
         // clickable footnotes: show noterefs in a popover instead of navigating away
         // Ctrl/Cmd + wheel (or pinch) inside the page: text size instead of WebView zoom
@@ -239,6 +263,19 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
 
   const next = () => rendRef.current?.next();
   const prev = () => rendRef.current?.prev();
+  useEffect(() => {
+    readerControls.next = next;
+    readerControls.prev = prev;
+    readerControls.state = () => {
+      const r = rendRef.current;
+      const c = r?.manager?.container as HTMLElement | undefined;
+      const cur = r?.currentLocation?.();
+      return { scrollLeft: c?.scrollLeft, scrollWidth: c?.scrollWidth, width: c?.offsetWidth, delta: r?.manager?.layout?.delta, spread: r?.manager?.layout?.divisor, start: cur?.start?.href, page: cur?.start?.displayed?.page, total: cur?.start?.displayed?.total, views: r?.manager?.views?.length };
+    };
+    return () => {
+      readerControls.next = readerControls.prev = readerControls.state = undefined;
+    };
+  });
   function onKey(e: KeyboardEvent) {
     if ((e.target as HTMLElement)?.tagName === "INPUT") return;
     if ((e.target as HTMLElement)?.tagName === "TEXTAREA") return;
@@ -405,7 +442,7 @@ export function EpubReader({ open, onClose }: { open: OpenReader; onClose: () =>
         )}
         <div ref={(el) => { if (el && !el.dataset.wz) { el.dataset.wz = "1"; el.addEventListener("wheel", epubWheelZoom, { passive: false }); } }} className="relative min-w-0 flex-1" style={{ padding: `${prefs.layout === "scroll" ? 6 : 16}px ${pad}px 8px` }}>
           <div ref={host} className={`h-full w-full ${prefs.layout === "scroll" ? "mx-auto max-w-[760px]" : ""}`} />
-          {prefs.layout === "spread" && !loading && (
+          {twoUp && !loading && (
             <div className="pointer-events-none absolute bottom-6 left-1/2 top-16 w-px -translate-x-1/2"
               style={{ background: `linear-gradient(180deg, transparent, ${theme.muted}33, transparent)` }} />
           )}

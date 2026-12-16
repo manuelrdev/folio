@@ -131,6 +131,12 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
   );
 }
 
+/**
+ * Pill switch. Track 44×24, thumb 20×20 with a 2px inset on every side, so the
+ * thumb travels 44 − 20 − 2·2 = 20px. Positions are explicit (left/top + translateX):
+ * an absolutely positioned child of a <button> would otherwise sit at its static,
+ * centred position.
+ */
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
     <button
@@ -139,9 +145,13 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? "bg-accent" : "bg-white/15"}`}
+      className={`relative box-border inline-block h-6 w-11 shrink-0 overflow-hidden rounded-full p-0 align-middle outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-accent/60 ${checked ? "bg-accent" : "bg-white/15"}`}
     >
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+      <span
+        aria-hidden
+        className="absolute left-0.5 top-0.5 block h-5 w-5 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.35)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        style={{ transform: `translateX(${checked ? 20 : 0}px)` }}
+      />
     </button>
   );
 }

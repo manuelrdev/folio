@@ -189,7 +189,7 @@ export function AudioPlayer() {
       <AnimatePresence>
         {p.expanded && (
           <motion.div
-            className="fixed inset-0 z-[65] flex flex-col overflow-hidden bg-base"
+            className="fixed inset-0 z-[65] flex flex-col overflow-hidden bg-canvas"
             initial={{ opacity: 0, y: 40 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 40 }}
