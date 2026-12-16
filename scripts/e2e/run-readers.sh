@@ -9,7 +9,8 @@ out=e2e-out lib=/tmp/folio-e2e-lib
 mkdir -p "$out"
 python3 "$here/make-test-library.py" "$lib"
 
-export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1
+# CI runners have no GPU: WebKitGTK's Skia GPU path asserts on llvmpipe, so draw on the CPU
+export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1 WEBKIT_SKIA_ENABLE_CPU_RENDERING=1
 Xvfb :99 -screen 0 1440x900x24 >/dev/null 2>&1 &
 sleep 2
 data="${XDG_DATA_HOME:-$HOME/.local/share}/app.folio.reader"
